@@ -17,6 +17,7 @@ jobs:
         run: |
           set -eu
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p FireRust-Setup-x64.exe -p SHA256SUMS.txt
-          grep -Ex '[0-9a-f]{64}  FireRust-Setup-x64.exe' SHA256SUMS.txt | sha256sum --check --strict
+          cat SHA256SUMS.txt
+          tr -d '\r' < SHA256SUMS.txt | awk '$2 == "FireRust-Setup-x64.exe" || $2 == "*FireRust-Setup-x64.exe" {print tolower($1) "  FireRust-Setup-x64.exe"}' | sha256sum --check --strict
           sha256sum FireRust-Setup-x64.exe
           file FireRust-Setup-x64.exe
