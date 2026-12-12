@@ -21,7 +21,7 @@ jobs:
           for file in browser-defaults.js tools/measure-tabs.py; do
             gh api "repos/$GITHUB_REPOSITORY/contents/firerust-preview/$file?ref=$ref" --jq .content | base64 -d > "${file##*/}"
           done
-          for file in browser/components/urlbar/UrlbarPrefs.sys.mjs browser/components/urlbar/private/SuggestBackendRust.sys.mjs toolkit/components/thumbnails/PageThumbs.sys.mjs browser/modules/WindowsJumpLists.sys.mjs; do
+          for file in browser/app/profile/firefox.js browser/components/urlbar/UrlbarPrefs.sys.mjs browser/components/urlbar/private/SuggestBackendRust.sys.mjs toolkit/components/thumbnails/PageThumbs.sys.mjs browser/modules/WindowsJumpLists.sys.mjs; do
             gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$ref" --jq .content | base64 -d > "$(basename "$file")"
           done
           python -m py_compile measure-tabs.py
@@ -34,9 +34,11 @@ jobs:
           defaults = dict(pairs)
           assert len(defaults) == len(pairs), "duplicate defaults"
           urlbar_prefs = set(re.findall(r'\["([^"]+)",', Path("UrlbarPrefs.sys.mjs").read_text()))
+          firefox_prefs = set(re.findall(r'pref\("([^"]+)"', Path("firefox.js").read_text()))
           for name in defaults:
               if name.startswith("browser.urlbar."):
-                  assert name.removeprefix("browser.urlbar.") in urlbar_prefs, name
+                  key = name.removeprefix("browser.urlbar.")
+                  assert key in urlbar_prefs or name in firefox_prefs, name
           assert 'return ["quicksuggest.rustEnabled"]' in Path("SuggestBackendRust.sys.mjs").read_text()
           assert "browser.pagethumbnails.capturing_disabled" in Path("PageThumbs.sys.mjs").read_text()
           jump_lists = Path("WindowsJumpLists.sys.mjs").read_text()
