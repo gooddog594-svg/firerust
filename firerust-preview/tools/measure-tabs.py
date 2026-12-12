@@ -39,15 +39,25 @@ def sample(root):
     return memory / 1048576, cpu
 
 
+def sample_window(root, seconds):
+    start = time.monotonic()
+    _, before = sample(root)
+    memory = []
+    for _ in range(seconds // 2):
+        time.sleep(2)
+        private, cpu = sample(root)
+        memory.append(private)
+    return statistics.median(memory), 100 * (cpu - before) / (time.monotonic() - start)
+
+
 def measure(url, baseline):
     options = webdriver.FirefoxOptions()
     options.binary_location = str(Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust/runtime/firefox.exe")
     options.add_argument("-headless")
     if baseline:
-        options.set_preference("browser.cache.memory.capacity", 16384)
-        options.set_preference("browser.sessionhistory.max_total_viewers", 3)
-        options.set_preference("dom.min_background_timeout_value", 2000)
-        options.set_preference("dom.ipc.processCount.webIsolated", 4)
+        options.set_preference("dom.ipc.processCount.webIsolated", 2)
+        options.set_preference("dom.timeout.throttling_delay", 30000)
+        options.set_preference("dom.timeout.background_budget_regeneration_rate", 100)
     with webdriver.Firefox(options=options) as browser:
         root = psutil.Process(browser.capabilities["moz:processID"])
         for index in range(8):
@@ -55,20 +65,18 @@ def measure(url, baseline):
             browser.switch_to.new_window("tab")
         browser.get("about:blank")
         time.sleep(8)
-        start = time.monotonic()
-        _, before = sample(root)
-        memory = []
-        for _ in range(10):
-            time.sleep(2)
-            private, cpu = sample(root)
-            memory.append(private)
-        return statistics.median(memory), 100 * (cpu - before) / (time.monotonic() - start)
+        for phase in ("early", "settled"):
+            if phase == "settled":
+                time.sleep(10)
+            memory, cpu = sample_window(root, 20)
+            print(f"Timer test baseline={baseline} phase={phase} privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
+        browser.switch_to.window(browser.window_handles[0])
+        assert browser.title == "Local timer test"
 
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     for baseline in [True, False, False, True]:
-        memory, cpu = measure(f"http://127.0.0.1:{server.server_port}/", baseline)
-        print(f"Timer test baseline={baseline} privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
+        measure(f"http://127.0.0.1:{server.server_port}/", baseline)
     server.shutdown()
 
