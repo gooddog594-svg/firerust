@@ -1,0 +1,66 @@
+name: FireRust Windows performance experiment
+on:
+  push:
+    branches: [perf-v019]
+    paths: ['.github/workflows/firerust-perf-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Prepare identical signed Gecko runtime and tab styles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in 'tools/measure-tabs.py','tools/build-tab-style.ps1','tools/userContent.css','browser-defaults.js') {
+            $encoded = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String
+            if ($LASTEXITCODE) { throw "Could not fetch $file" }
+            [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($encoded))
+          }
+          curl.exe -fsSL --retry 3 'https://download.mozilla.org/?product=firefox-latest&os=win64&lang=en-GB' -o MozillaSetup.exe
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          $sig = Get-AuthenticodeSignature .\MozillaSetup.exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Mozilla Corporation') { throw 'Mozilla signature check failed' }
+          7z x MozillaSetup.exe 'core/*' -y | Out-Null
+          if ($LASTEXITCODE -or !(Test-Path core/browser/omni.ja)) { throw 'Extraction failed' }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path core/browser/omni.ja).Path)
+          try {
+            $logo = $archive.GetEntry('chrome/browser/content/branding/icon128.png')
+            if (!$logo) { throw 'Missing logo' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($logo, (Join-Path $PWD 'firefox.png'))
+          } finally { $archive.Dispose() }
+          ./build-tab-style.ps1
+          Copy-Item browser-defaults.js core/defaults/pref/firerust.js
+          $browser = (Resolve-Path core/firefox.exe).Path
+          "FIRERUST_BROWSER=$browser" >> $env:GITHUB_ENV
+          Write-Host "Mozilla runtime version: $((Get-Item $browser).VersionInfo.FileVersion)"
+          python -m pip install --quiet selenium psutil==6.1.1
+          if ($LASTEXITCODE) { throw 'Dependencies failed' }
+      - name: Benchmark optional services and verify navigation
+        shell: pwsh
+        run: |
+          python -u measure-tabs.py --compare-services 2>&1 | Tee-Object -FilePath benchmark.txt
+          if ($LASTEXITCODE) { throw 'Benchmark failed' }
+          $rows = @(Select-String -Path benchmark.txt -Pattern 'Timer test baseline=(True|False) phase=(newtabs|idle|busy|urlbar) privateMiB=([0-9.]+) corePercent=([0-9.]+)' | ForEach-Object {
+            $m = $_.Matches[0]
+            [pscustomobject]@{baseline=$m.Groups[1].Value; phase=$m.Groups[2].Value; privateMiB=[double]$m.Groups[3].Value; corePercent=[double]$m.Groups[4].Value}
+          })
+          if ($rows.Count -ne 16) { throw "Expected 16 measurements, found $($rows.Count)" }
+          foreach ($group in $rows | Group-Object baseline,phase) {
+            if ($group.Count -ne 2) { throw "Missing repeated trial: $($group.Name)" }
+          }
+          $rows | ConvertTo-Json | Set-Content benchmark.json
+          $rows | Format-Table
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FireRust-performance-experiment
+          path: |
+            benchmark.txt
+            benchmark.json
+          if-no-files-found: warn
