@@ -11,23 +11,42 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
     let folder = launcher
         .parent()
         .ok_or_else(|| io::Error::other("Could not locate the browser folder"))?;
-    let browser = folder.join("firefox.exe");
+    let installed = launcher
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("FireRust.exe"));
+    let runtime = if installed {
+        folder.join("runtime")
+    } else {
+        folder.to_owned()
+    };
+    let browser = runtime.join("firefox.exe");
     if !browser.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Extract the entire ZIP and keep gecko-portable.exe beside firefox.exe",
+            "Missing Firefox runtime. Reinstall FireRust or extract the entire portable ZIP.",
         ));
     }
 
-    let profile = folder.join("profile");
+    let profile = if installed {
+        let local =
+            env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::other("Missing LOCALAPPDATA"))?;
+        std::path::PathBuf::from(local)
+            .join("FireRust")
+            .join("profile")
+    } else {
+        folder.join("profile")
+    };
     fs::create_dir_all(&profile).map_err(|error| {
         io::Error::new(
             error.kind(),
-            format!("Could not create the portable profile at {}: {error}", profile.display()),
+            format!(
+                "Could not create the profile at {}: {error}",
+                profile.display()
+            ),
         )
     })?;
     let status = Command::new(browser)
-        .current_dir(folder)
+        .current_dir(runtime)
         .arg("-wait-for-browser")
         .arg("-no-remote")
         .arg("-profile")
@@ -52,7 +71,7 @@ fn main() {
     match launch(&arguments) {
         Ok(code) => process::exit(code),
         Err(error) => {
-            let message = format!("Could not launch Gecko Browser.\n\n{error}");
+            let message = format!("Could not launch FireRust.\n\n{error}");
             let unattended = arguments.iter().any(|argument| {
                 matches!(
                     argument.to_str(),
@@ -65,10 +84,11 @@ fn main() {
             }
 
             let text: Vec<u16> = message.encode_utf16().chain([0]).collect();
-            let title: Vec<u16> = "Gecko Browser".encode_utf16().chain([0]).collect();
+            let title: Vec<u16> = "FireRust".encode_utf16().chain([0]).collect();
             // Both UTF-16 strings are NUL-terminated and live through the call.
             unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x10) };
             process::exit(1);
         }
     }
 }
+

@@ -1,0 +1,50 @@
+name: FireRust desktop installer
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/firerust-desktop.yml']
+permissions:
+  contents: write
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Prepare signed Mozilla runtime and Rust launcher
+        shell: pwsh
+        run: |
+          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','browser-defaults.js') {
+            gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String | ForEach-Object {
+              [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
+            }
+          }
+          rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
+          if ($LASTEXITCODE) { throw 'Rust compilation failed' }
+          (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
+          curl.exe -fsSL --retry 3 'https://download.mozilla.org/?product=firefox-latest&os=win64&lang=en-GB' -o MozillaSetup.exe
+          $sig = Get-AuthenticodeSignature .\MozillaSetup.exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Mozilla Corporation') { throw 'Mozilla signature check failed' }
+          7z x MozillaSetup.exe 'core/*' -y | Out-Null
+          if ($LASTEXITCODE -or !(Test-Path core/browser/omni.ja)) { throw 'Extraction failed' }
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp firerust.iss
+      - name: Install, render a local page and uninstall
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
+          $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($setup.ExitCode -or !(Test-Path $prefs)) { throw 'Installation failed' }
+          if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'FireRust.lnk'))) { throw 'Shortcut missing' }
+          $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -screenshot "{0}\test.png" about:blank' -f $PWD) -PassThru
+          if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path test.png)) { throw 'Browser launch failed' }
+          $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $prefs)) { throw 'Uninstall failed' }
+      - name: Publish tested installer
+        shell: pwsh
+        run: |
+          Set-Location output
+          $hash = (Get-FileHash FireRust-Setup-x64.exe).Hash.ToLowerInvariant()
+          "$hash  FireRust-Setup-x64.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+          gh release create v0.2.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.2.0 Preview' --notes 'Standalone Windows x64 offline installer. Includes the stock Mozilla Firefox runtime, Rust launcher, separate profile, Start and desktop shortcuts and Windows uninstaller. The browser window retains Firefox branding. This unsigned preview installs alongside earlier previews. Uninstall keeps your profile.'
