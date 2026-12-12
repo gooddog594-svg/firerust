@@ -1,7 +1,7 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.5.0
+AppVersion=0.6.0
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -14,6 +14,8 @@ WizardStyle=modern
 DisableProgramGroupPage=yes
 
 [Files]
+Source: "policies.json"; DestDir: "{app}\runtime\distribution"; Flags: ignoreversion
+Source: "menu.css"; Flags: dontcopy
 Source: "userContent.css"; DestDir: "{localappdata}\FireRust\profile\chrome"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "home.html"; DestDir: "{app}\home"; Flags: ignoreversion
 Source: "firefox.png"; DestDir: "{app}\home"; Flags: ignoreversion
@@ -34,4 +36,22 @@ Name: "{userdesktop}\FireRust"; Filename: "{app}\FireRust.exe"; AppUserModelID: 
 [Run]
 Filename: "{app}\FireRust.exe"; Parameters: "--initialize-homepage"; Flags: waituntilterminated
 Filename: "{app}\FireRust.exe"; Description: "Open FireRust"; Flags: postinstall nowait skipifsilent
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Stylesheet: String;
+  Existing, Rules: AnsiString;
+begin
+  if CurStep <> ssPostInstall then Exit;
+  Stylesheet := ExpandConstant('{localappdata}\FireRust\profile\chrome\userChrome.css');
+  ExtractTemporaryFile('menu.css');
+  if not LoadStringFromFile(Stylesheet, Existing) then
+    RaiseException('Could not read the FireRust toolbar stylesheet.');
+  if not LoadStringFromFile(ExpandConstant('{tmp}\menu.css'), Rules) then
+    RaiseException('Could not read the FireRust menu styles.');
+  if Pos('FireRust minimal menus v1', String(Existing)) = 0 then
+    if not SaveStringToFile(Stylesheet, #13#10 + Rules, True) then
+      RaiseException('Could not update the FireRust menu styles.');
+end;
 

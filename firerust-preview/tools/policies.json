@@ -1,0 +1,11 @@
+{
+  "policies": {
+    "DisableFirefoxAccounts": true,
+    "PrintingEnabled": false,
+    "Preferences": {
+      "browser.tabs.groups.enabled": { "Value": false, "Status": "locked" },
+      "browser.translations.enable": { "Value": false, "Status": "locked" }
+    }
+  }
+}
+
