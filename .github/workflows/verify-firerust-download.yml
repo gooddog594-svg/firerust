@@ -1,0 +1,22 @@
+name: Verify FireRust download
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/verify-firerust-download.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the published installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v0.17.0-preview.1
+        run: |
+          set -eu
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" -p FireRust-Setup-x64.exe -p SHA256SUMS.txt
+          grep -Ex '[0-9a-f]{64}  FireRust-Setup-x64.exe' SHA256SUMS.txt | sha256sum --check --strict
+          sha256sum FireRust-Setup-x64.exe
+          file FireRust-Setup-x64.exe
