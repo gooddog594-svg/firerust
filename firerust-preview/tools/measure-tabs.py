@@ -38,6 +38,15 @@ SERVICE_PREFS = {
     "browser.urlbar.suggest.quickactions": False,
     "browser.urlbar.suggest.recentsearches": False,
     "browser.taskbar.lists.enabled": False,
+    "browser.urlbar.quicksuggest.rustEnabled": False,
+    "browser.urlbar.suggest.clipboard": False,
+    "browser.urlbar.suggest.flightStatus": False,
+    "browser.urlbar.suggest.market": False,
+    "browser.urlbar.suggest.wikipedia": False,
+    "browser.urlbar.suggest.amp": False,
+    "browser.urlbar.suggest.realtimeOptIn": False,
+    "browser.urlbar.suggest.importantDates": False,
+    "browser.urlbar.suggest.sports": False,
 }
 
 
@@ -71,6 +80,7 @@ class Page(BaseHTTPRequestHandler):
 def sample(root):
     memory = 0
     counters = {}
+    process_count = 0
     for process in [root, *root.children(recursive=True)]:
         try:
             with process.oneshot():
@@ -79,9 +89,10 @@ def sample(root):
                 times = process.cpu_times()
             memory += private
             counters[identity] = times.user + times.system
+            process_count += 1
         except psutil.NoSuchProcess:
             continue
-    return memory / 1048576, counters
+    return memory / 1048576, counters, process_count
 
 
 def cpu_delta(previous, current, previous_wall):
@@ -98,17 +109,19 @@ def cpu_delta(previous, current, previous_wall):
 def sample_window(root, seconds):
     start = time.monotonic()
     previous_wall = time.time()
-    _, previous = sample(root)
+    _, previous, _ = sample(root)
     memory = []
     cpu = 0.0
+    peak_processes = 0
     for _ in range(seconds // 2):
         time.sleep(2)
         wall = time.time()
-        private, current = sample(root)
+        private, current, process_count = sample(root)
         memory.append(private)
+        peak_processes = max(peak_processes, process_count)
         cpu += cpu_delta(previous, current, previous_wall)
         previous, previous_wall = current, wall
-    return statistics.median(memory), 100 * cpu / (time.monotonic() - start)
+    return statistics.median(memory), max(memory), peak_processes, 100 * cpu / (time.monotonic() - start)
 
 
 def measure(url, baseline, profile, compare_services=False):
@@ -135,7 +148,10 @@ def measure(url, baseline, profile, compare_services=False):
         for name, value in SERVICE_PREFS.items():
             options.set_preference(name, not value if baseline else value)
     service = Service(service_args=["--allow-system-access"])
+    startup_started = time.monotonic()
     with webdriver.Firefox(options=options, service=service) as browser:
+        startup_ms = (time.monotonic() - startup_started) * 1000
+        print(f"Startup test baseline={baseline} elapsedMs={startup_ms:.1f}", flush=True)
         root = psutil.Process(browser.capabilities["moz:processID"])
         if compare_services:
             with browser.context("chrome"):
@@ -156,8 +172,8 @@ def measure(url, baseline, profile, compare_services=False):
         nodes = browser.execute_script("return document.querySelectorAll('*').length")
         print(f"New tab baseline={baseline} nodes={nodes}", flush=True)
         assert 0 < nodes <= 10
-        memory, cpu = sample_window(root, 24)
-        print(f"Timer test baseline={baseline} phase=newtabs privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
+        memory, peak, processes, cpu = sample_window(root, 24)
+        print(f"Timer test baseline={baseline} phase=newtabs privateMiB={memory:.1f} peakPrivateMiB={peak:.1f} processes={processes} corePercent={cpu:.2f}", flush=True)
         for phase in ("idle", "busy"):
             for index, tab in enumerate(tabs[1:]):
                 browser.switch_to.window(tab)
@@ -170,8 +186,8 @@ def measure(url, baseline, profile, compare_services=False):
                 browser.get(f"{url}{phase}/{index}")
             browser.switch_to.window(tabs[0])
             time.sleep(5)
-            memory, cpu = sample_window(root, 24)
-            print(f"Timer test baseline={baseline} phase={phase} privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
+            memory, peak, processes, cpu = sample_window(root, 24)
+            print(f"Timer test baseline={baseline} phase={phase} privateMiB={memory:.1f} peakPrivateMiB={peak:.1f} processes={processes} corePercent={cpu:.2f}", flush=True)
         if compare_services:
             # Exercise the optional providers rather than measuring only page timers.
             from selenium.webdriver.common.keys import Keys
@@ -185,8 +201,8 @@ def measure(url, baseline, profile, compare_services=False):
                     bar.send_keys(Keys.ESCAPE)
                 bar.send_keys(Keys.CONTROL, "l")
                 bar.send_keys("local")
-                memory, cpu = sample_window(root, 24)
-                print(f"Timer test baseline={baseline} phase=urlbar privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
+                memory, peak, processes, cpu = sample_window(root, 24)
+                print(f"Timer test baseline={baseline} phase=urlbar privateMiB={memory:.1f} peakPrivateMiB={peak:.1f} processes={processes} corePercent={cpu:.2f}", flush=True)
                 bar.send_keys(Keys.ESCAPE)
         browser.switch_to.window(tabs[1])
         browser.back()
