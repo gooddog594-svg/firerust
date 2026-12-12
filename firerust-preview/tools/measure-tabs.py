@@ -181,17 +181,18 @@ def measure(url, baseline, profile, compare_services=False):
                     ].map(name => Services.prefs.getBoolPref(name));
                 """)
             assert preserved == [True] * 7, f"Core browser features changed: {preserved}"
-            policy_ints = browser.execute_script("""
-                return [
-                    "browser.cache.memory.capacity",
-                    "browser.sessionhistory.max_total_viewers",
-                    "dom.ipc.processCount.webIsolated",
-                    "dom.timeout.throttling_delay",
-                    "dom.timeout.background_budget_regeneration_rate",
-                    "dom.min_background_timeout_value",
-                    "browser.sessionstore.interval",
-                ].map(name => Services.prefs.getIntPref(name));
-            """)
+            with browser.context("chrome"):
+                policy_ints = browser.execute_script("""
+                    return [
+                        "browser.cache.memory.capacity",
+                        "browser.sessionhistory.max_total_viewers",
+                        "dom.ipc.processCount.webIsolated",
+                        "dom.timeout.throttling_delay",
+                        "dom.timeout.background_budget_regeneration_rate",
+                        "dom.min_background_timeout_value",
+                        "browser.sessionstore.interval",
+                    ].map(name => Services.prefs.getIntPref(name));
+                """)
             assert policy_ints == [4096, 0, 1, 5000, 750, 10000, 30000], (
                 f"FireRust enterprise policy preferences were not applied: {policy_ints}"
             )
