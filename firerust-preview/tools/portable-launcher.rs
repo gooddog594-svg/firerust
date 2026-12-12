@@ -28,10 +28,11 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 300000);"#,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 60000);"#,
     );
-    // Image cache limits are read at startup and aren't applied by Preferences policy.
+    // Seed profile preferences without overriding existing user choices.
     for (name, value) in [
         ("image.mem.surfacecache.min_expiration_ms", 10000),
         ("image.mem.surfacecache.size_factor", 8),
+        ("javascript.options.compact_on_user_inactive_delay", 15000),
     ] {
         let prefix = format!("user_pref(\"{name}\",");
         if !prefs.lines().any(|line| line.trim_start().starts_with(&prefix)) {

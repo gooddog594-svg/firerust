@@ -8,6 +8,7 @@
     },
     "GenerativeAI": { "Enabled": false, "Locked": true },
     "DisableFirefoxStudies": true,
+    "DisableDefaultBrowserAgent": true,
     "UserMessaging": { "MoreFromMozilla": false },
     "DisableFirefoxAccounts": true,
     "PrintingEnabled": false,

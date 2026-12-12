@@ -1,14 +1,14 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.15.0
+AppVersion=0.16.0
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputBaseFilename=FireRust-Setup-x64
 OutputDir=output
-Compression=lzma2/max
+Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes

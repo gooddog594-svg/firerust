@@ -151,11 +151,11 @@ jobs:
                         "dom.min_background_timeout_value","browser.sessionstore.interval","dom.ipc.processCount.webIsolated",
                         "dom.timeout.throttling_delay","dom.timeout.background_budget_regeneration_rate",
                         "image.mem.surfacecache.min_expiration_ms","image.mem.surfacecache.size_factor",
-                        "dom.timeout.background_throttling_max_budget"].map(
+                        "dom.timeout.background_throttling_max_budget","javascript.options.compact_on_user_inactive_delay"].map(
                         name => Services.prefs.getIntPref(name, -1));
                   """)
                   print("Resource settings", values)
-                  assert values == [4096, 0, 10000, 30000, 1, 5000, 750, 10000, 8, 10]
+                  assert values == [4096, 0, 10000, 30000, 1, 5000, 750, 10000, 8, 10, 15000]
                   driver.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:addons');")
               addons = WebDriverWait(driver, 10).until(lambda d: set(d.window_handles) - previous)
               driver.switch_to.window(addons.pop())
@@ -210,7 +210,7 @@ jobs:
           Set-Location output
           $hash = (Get-FileHash FireRust-Setup-x64.exe).Hash.ToLowerInvariant()
           "$hash  FireRust-Setup-x64.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
-          $old = gh release view v0.2.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
+          $old = gh release view v0.15.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
           $size = (Get-Item FireRust-Setup-x64.exe).Length
           Write-Host "Installer bytes: previous=$old current=$size"
-          gh release create v0.15.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.15.0 Preview' --notes 'Gecko and SpiderMonkey with Firefox extensions, Google search and the minimal FireRust interface. Smaller 4 MiB web memory cache, fewer speculative connections, longer background timers and earlier tab unloading under memory pressure. Undo history limited to five closed tabs and one window. Close FireRust before upgrading. Uses the Gecko profile. The separate WebKit experiment is not required. Unsigned Windows x64 preview.'
+          gh release create v0.16.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.16.0 Preview' --notes 'Gecko Windows x64 preview with earlier idle JavaScript heap compaction, default browser agent disabled, and stronger installer compression. Includes the Rust launcher and Firefox extension support. Close FireRust before upgrading. Unsigned installer.'

@@ -82,14 +82,7 @@ def measure(url, baseline):
     # Both temporary profiles use the same installed image cache defaults.
     options.set_preference("image.mem.surfacecache.min_expiration_ms", 10000)
     options.set_preference("image.mem.surfacecache.size_factor", 8)
-    if baseline:
-        options.set_preference("browser.cache.memory.capacity", 8192)
-        options.set_preference("dom.min_background_timeout_value", 6000)
-        options.set_preference("network.dns.disablePrefetch", False)
-        options.set_preference("network.http.speculative-parallel-limit", 6)
-        options.set_preference("browser.sessionstore.max_tabs_undo", 25)
-        options.set_preference("browser.sessionstore.max_windows_undo", 3)
-        options.set_preference("browser.tabs.min_inactive_duration_before_unload", 300000)
+    options.set_preference("javascript.options.compact_on_user_inactive_delay", 300000 if baseline else 15000)
     with webdriver.Firefox(options=options) as browser:
         root = psutil.Process(browser.capabilities["moz:processID"])
         for _ in range(8):
@@ -106,8 +99,8 @@ def measure(url, baseline):
                     """)
                 browser.get(f"{url}{phase}/{index}")
             browser.switch_to.window(tabs[0])
-            time.sleep(10)
-            memory, cpu = sample_window(root, 20)
+            time.sleep(5)
+            memory, cpu = sample_window(root, 36)
             print(f"Timer test baseline={baseline} phase={phase} privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
         browser.switch_to.window(tabs[1])
         browser.back()
