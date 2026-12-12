@@ -34,11 +34,20 @@ jobs:
           prefs = next(ast.literal_eval(n.value) for n in tree.body
                        if isinstance(n, ast.Assign)
                        and any(isinstance(t, ast.Name) and t.id == "SERVICE_PREFS" for t in n.targets))
-          assert len(prefs) == 8
+          assert len(prefs) == 9
           for name, value in prefs.items():
               assert defaults[name] == str(value).lower(), name
           assert defaults["browser.pagethumbnails.capturing_disabled"] == "true"
           assert defaults["browser.newtabpage.enabled"] == "false"
           assert defaults["privacy.trackingprotection.enabled"] == "true"
-          print("Candidate preferences match A/B test; Python syntax passed.")
+          # Exercise the actual sampling helper without requiring Windows or Selenium.
+          node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "cpu_delta")
+          scope = {}
+          exec(compile(ast.Module(body=[node], type_ignores=[]), "<cpu_delta>", "exec"), scope)
+          delta = scope["cpu_delta"]
+          assert delta({(1, 1): 10, (2, 1): 500}, {(1, 1): 12}, 20) == 2
+          assert delta({(1, 1): 10}, {(1, 21): 3}, 20) == 3
+          assert delta({}, {(1, 1): 50}, 20) == 0
+          assert delta({(1, 1): 10}, {(1, 1): 9}, 20) == 0
+          print("Preference consistency, CPU counter tests and Python syntax passed.")
           PY
