@@ -16,7 +16,7 @@ jobs:
       - name: Fetch WebKit
         shell: pwsh
         run: |
-          npm install --ignore-scripts playwright-core@latest
+          npm install --ignore-scripts playwright-core@1.66.0
           node node_modules/playwright-core/cli.js install webkit
           $exe = node -p "require('playwright-core').webkit.executablePath()"
           $dir = Split-Path $exe
@@ -25,9 +25,8 @@ jobs:
           node -p "require('playwright-core/package.json').version"
           python -m pip install pefile -q
           @'
-          import pefile, os, glob
-          for path in glob.glob(os.environ['RUNTIME']+'/*WebKit*.dll'):
-              dll=pefile.PE(path, fast_load=True)
-              dll.parse_data_directories(directories=[0])
-              print([s.name for s in dll.DIRECTORY_ENTRY_EXPORT.symbols if s.name and s.name.startswith((b"WKView",b"WKPageCreate",b"WKPageConfiguration",b"WKPageLoadURL"))])
+          import pefile,glob
+          dll=pefile.PE(glob.glob("browsers/**/WebKit2.dll",recursive=True)[0],fast_load=True)
+          dll.parse_data_directories(directories=[0])
+          print([s.name for s in dll.DIRECTORY_ENTRY_EXPORT.symbols if s.name and s.name.startswith((b"WKView",b"WKPageCopy",b"WKPageConfiguration",b"WKPageLoad",b"WKInitialize",b"WKPageGo",b"WKPageReload",b"WKContextCreate",b"WKStringGet",b"WKURLCopy"))])
           '@ | python -
