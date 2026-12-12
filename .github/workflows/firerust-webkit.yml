@@ -23,21 +23,37 @@ jobs:
           "RUNTIME=$dir" >> $env:GITHUB_ENV
           Get-ChildItem $dir -Name
           node -p "require('playwright-core/package.json').version"
-          python -m pip install pefile -q
-          @'
-          import pefile,glob
-          dll=pefile.PE(glob.glob("browsers/**/WebKit2.dll",recursive=True)[0],fast_load=True)
-          dll.parse_data_directories(directories=[0])
-          names=[s.name for s in dll.DIRECTORY_ENTRY_EXPORT.symbols if s.name]
-          print(len(names),names[:8], [x for x in names if b'WKViewCreate' in x])
-          '@ | python -
-          $p = Start-Process $exe -ArgumentList 'about:blank' -PassThru
-          Start-Sleep -Seconds 5
-          $p.Refresh()
-          $p | Select-Object MainWindowTitle,MainWindowHandle,HasExited
-          Add-Type -AssemblyName UIAutomationClient
-          if ($p.MainWindowHandle) {
-            $w = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-            $w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.ClassName + ' ' + $_.Current.Name } | Select-Object -First 20
-            $p.Kill($true)
+      - name: Build WebKit installer
+        shell: pwsh
+        run: |
+          foreach ($file in 'launcher.rs','setup.iss','check.py') {
+            $data = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/webkit/$($file)?ref=$env:GITHUB_SHA" --jq .content | Out-String
+            [IO.File]::WriteAllBytes((Join-Path $PWD $file),[Convert]::FromBase64String($data))
           }
+          Copy-Item node_modules/playwright-core/LICENSE,node_modules/playwright-core/NOTICE -Destination .
+          rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'Rust compilation failed' }
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp setup.iss
+      - name: Compare native WebKit and Gecko on a local page
+        shell: pwsh
+        run: |
+          gh release download v0.13.0-preview.1 --repo $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe -p SHA256SUMS.txt
+          if (!(Get-Content SHA256SUMS.txt -Raw).StartsWith((Get-FileHash FireRust-Setup-x64.exe).Hash.ToLowerInvariant())) { throw 'Baseline hash mismatch' }
+          foreach ($exe in '.\output\FireRust-WebKit-Setup-x64.exe','.\FireRust-Setup-x64.exe') {
+            $install = Start-Process $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+            if ($install.ExitCode) { throw 'Install failed' }
+          }
+          python -m pip install -q psutil==6.1.1
+          python check.py
+          if ($LASTEXITCODE) { throw 'Launch test failed' }
+          $app = "$env:LOCALAPPDATA\Programs\FireRustWebKit"
+          $uninstall = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -or (Test-Path "$app\FireRust.exe")) { throw 'Uninstall failed' }
+      - name: Publish WebKit test build
+        shell: pwsh
+        run: |
+          Set-Location output
+          $file = 'FireRust-WebKit-Setup-x64.exe'
+          $hash = (Get-FileHash $file).Hash.ToLowerInvariant()
+          "$hash  $file" | Set-Content SHA256SUMS.txt -Encoding ascii
+          gh release create v0.14.0-webkit.1 $file SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust WebKit Windows test build' --notes 'Experimental Windows x64 WebKit and JavaScriptCore port using the Playwright 1.66.0 native test browser with a Rust launcher. Starts at Google. Installs alongside Gecko. No Firefox extensions, Firefox UI or profile migration. For testing only. This port lacks regular browser security releases. Unsigned installer.'
