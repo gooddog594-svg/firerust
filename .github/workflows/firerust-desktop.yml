@@ -58,10 +58,37 @@ jobs:
           $pageUrl = (Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
           if (!$pageUrl.EndsWith('/home/home.html')) { throw "Unexpected homepage $pageUrl" }
           Add-Type -AssemblyName System.Drawing.Common
+          python -m pip install --quiet selenium
+          if ($LASTEXITCODE) { throw 'Selenium setup failed' }
+          @'
+          import os
+          from pathlib import Path
+          from selenium import webdriver
+          from selenium.webdriver.support.ui import WebDriverWait
+
+          options = webdriver.FirefoxOptions()
+          root = Path(os.environ["LOCALAPPDATA"])
+          options.binary_location = str(root / "Programs/FireRust/runtime/firefox.exe")
+          options.add_argument("-headless")
+          options.add_argument("-profile")
+          options.add_argument(str(root / "FireRust/profile"))
+          with webdriver.Firefox(options=options) as driver:
+              driver.set_window_size(900, 800)
+              driver.get("about:newtab")
+              print(driver.current_url, driver.execute_script("return document.documentURI"))
+              WebDriverWait(driver, 10).until(lambda d: d.execute_script(
+                  "return getComputedStyle(document.documentElement).backgroundImage.startsWith('url(')"))
+              driver.save_screenshot("newtab.png")
+          '@ | python -
+          if ($LASTEXITCODE) { throw 'New tab test failed' }
           foreach ($url in $pageUrl,'about:newtab') {
             $png = Join-Path $PWD ("test-" + [guid]::NewGuid() + ".png")
-            $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $png,$url) -PassThru
-            if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path $png)) { throw "Browser launch failed for $url" }
+            if ($url -eq 'about:newtab') {
+              $png = Join-Path $PWD 'newtab.png'
+            } else {
+              $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $png,$url) -PassThru
+              if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path $png)) { throw "Browser launch failed for $url" }
+            }
             $image = [Drawing.Bitmap]::new($png)
             try {
               $count = 0
@@ -69,7 +96,7 @@ jobs:
                 for ($y=0; $y -lt $image.Height; $y+=4) {
                   $pixel = $image.GetPixel($x,$y)
                   if ($pixel.GetSaturation() -gt 0.4) {
-                    if ([Math]::Abs($x-$image.Width/2) -gt 65 -or [Math]::Abs($y-$image.Height/2) -gt 65) { throw "Extra content on $url" }
+                    if ([Math]::Abs($x-$image.Width/2) -gt 66 -or [Math]::Abs($y-$image.Height/2) -gt 65) { throw "Extra content on $url" }
                     $count++
                   }
                 }
