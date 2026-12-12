@@ -15,7 +15,7 @@ jobs:
       - name: Prepare signed Mozilla runtime and Rust launcher
         shell: pwsh
         run: |
-          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','browser-defaults.js') {
+          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','tools/userContent.css','tools/home.html','browser-defaults.js') {
             gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String | ForEach-Object {
               [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
             }
@@ -28,6 +28,13 @@ jobs:
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Mozilla Corporation') { throw 'Mozilla signature check failed' }
           7z x MozillaSetup.exe 'core/*' -y | Out-Null
           if ($LASTEXITCODE -or !(Test-Path core/browser/omni.ja)) { throw 'Extraction failed' }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path core/browser/omni.ja).Path)
+          try {
+            $logo = $archive.GetEntry('chrome/browser/content/branding/icon128.png')
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($logo, (Join-Path $PWD 'firefox.png'))
+          } finally { $archive.Dispose() }
+          $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD 'firefox.png')))
+          (Get-Content userContent.css -Raw).Replace('LOGO_DATA',$data) | Set-Content userContent.css -Encoding utf8NoBOM
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp firerust.iss
       - name: Install, render a local page and uninstall
         shell: pwsh
@@ -48,8 +55,29 @@ jobs:
               if (!$archive.GetEntry("chrome/browser/content/browser/parent/$script")) { throw "Missing extension module $script" }
             }
           } finally { $archive.Dispose() }
-          $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -screenshot "{0}\test.png" about:addons' -f $PWD) -PassThru
-          if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path test.png)) { throw 'Browser launch failed' }
+          $home = (Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
+          if (!$home.EndsWith('/home/home.html')) { throw "Unexpected homepage $home" }
+          Add-Type -AssemblyName System.Drawing.Common
+          foreach ($url in $home,'about:newtab') {
+            $png = Join-Path $PWD ("test-" + [guid]::NewGuid() + ".png")
+            $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $png,$url) -PassThru
+            if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path $png)) { throw "Browser launch failed for $url" }
+            $image = [Drawing.Bitmap]::new($png)
+            try {
+              $count = 0
+              for ($x=0; $x -lt $image.Width; $x+=4) {
+                for ($y=0; $y -lt $image.Height; $y+=4) {
+                  $pixel = $image.GetPixel($x,$y)
+                  if ($pixel.GetSaturation() -gt 0.4) {
+                    if ([Math]::Abs($x-$image.Width/2) -gt 65 -or [Math]::Abs($y-$image.Height/2) -gt 65) { throw "Extra content on $url" }
+                    $count++
+                  }
+                }
+              }
+              if ($count -lt 175) { throw "Missing logo on $url ($count)" }
+              Write-Host "Logo rendered on $url"
+            } finally { $image.Dispose() }
+          }
           $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
           if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $prefs)) { throw 'Uninstall failed' }
       - name: Publish tested installer
@@ -61,4 +89,4 @@ jobs:
           $old = gh release view v0.2.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
           $size = (Get-Item FireRust-Setup-x64.exe).Length
           Write-Host "Installer bytes: previous=$old current=$size"
-          gh release create v0.4.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.4.0 Preview' --notes 'Minimal FireRust for Windows x64. Includes the Firefox runtime and WebExtensions. Hides extra toolbar controls and disables Sync, translation, local AI, recommendations and tab previews by default. Close FireRust before upgrading. Existing profile preferences and custom userChrome.css take priority. The unsigned offline installer keeps your profile on uninstall.'
+          gh release create v0.5.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.5.0 Preview' --notes 'FireRust Windows x64 offline preview. A single local Firefox logo appears on the homepage and new tabs. Close FireRust before upgrading. Custom homepages and existing userContent.css files are preserved. Unsigned installer.'

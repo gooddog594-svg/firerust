@@ -1,0 +1,8 @@
+@-moz-document url("about:newtab"), url("chrome://browser/content/blanktab.html") {
+  :root {
+    color-scheme: light dark !important;
+    background: Canvas url("data:image/png;base64,LOGO_DATA") center center / min(112px, 40vmin) auto no-repeat fixed !important;
+  }
+  body { background: transparent !important; }
+}
+

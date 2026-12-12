@@ -6,6 +6,38 @@ use std::fs;
 use std::io::{self, Write};
 use std::process::{self, Command};
 
+fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> io::Result<()> {
+    use std::fmt::Write as _;
+    let page = folder.join("home/home.html");
+    let mut url = String::from("file:///");
+    for byte in page
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .replace('\\', "/")
+        .bytes()
+    {
+        if byte.is_ascii_alphanumeric() || b"-._~/:".contains(&byte) {
+            url.push(byte as char);
+        } else {
+            write!(url, "%{byte:02X}").unwrap();
+        }
+    }
+    let path = profile.join("prefs.js");
+    let mut prefs = fs::read_to_string(&path)?;
+    let key = "user_pref(\"browser.startup.homepage\",";
+    let setting = format!("{key} \"{url}\");");
+    match prefs.lines().find(|line| line.starts_with(key)) {
+        Some(line) if line == format!("{key} \"about:blank\");") => {
+            prefs = prefs.replacen(line, &setting, 1);
+        }
+        Some(_) => return Ok(()),
+        None => prefs.push_str(&format!("\n{setting}\n")),
+    }
+    let temp = profile.join(format!("home-{}.tmp", process::id()));
+    fs::write(&temp, prefs)?;
+    fs::rename(temp, path)
+}
+
 fn launch(arguments: &[OsString]) -> io::Result<i32> {
     let launcher = env::current_exe()?;
     let folder = launcher
@@ -45,6 +77,9 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
             ),
         )
     })?;
+    if installed && arguments.len() == 1 && arguments[0] == "--initialize-homepage" {
+        return initialize_homepage(folder, &profile).map(|()| 0);
+    }
     let status = Command::new(browser)
         .current_dir(runtime)
         .arg("-wait-for-browser")
