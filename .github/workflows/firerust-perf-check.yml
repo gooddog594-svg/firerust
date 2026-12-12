@@ -1,0 +1,44 @@
+name: FireRust performance configuration checks
+on:
+  push:
+    branches: [perf-v019]
+  pull_request:
+    branches: [windows-preview]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch candidate files and check consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${{ github.event.pull_request.head.sha || github.sha }}"
+          for file in browser-defaults.js tools/measure-tabs.py; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/firerust-preview/$file?ref=$ref" --jq .content | base64 -d > "${file##*/}"
+          done
+          python -m py_compile measure-tabs.py
+          python - <<'PY'
+          import ast
+          import re
+          from pathlib import Path
+          source = Path("browser-defaults.js").read_text()
+          pairs = re.findall(r'^pref\("([^"]+)",\s*(.*?)\);$', source, re.M)
+          defaults = dict(pairs)
+          assert len(defaults) == len(pairs), "duplicate defaults"
+          tree = ast.parse(Path("measure-tabs.py").read_text())
+          prefs = next(ast.literal_eval(n.value) for n in tree.body
+                       if isinstance(n, ast.Assign)
+                       and any(isinstance(t, ast.Name) and t.id == "SERVICE_PREFS" for t in n.targets))
+          assert len(prefs) == 8
+          for name, value in prefs.items():
+              assert defaults[name] == str(value).lower(), name
+          assert defaults["browser.pagethumbnails.capturing_disabled"] == "true"
+          assert defaults["browser.newtabpage.enabled"] == "false"
+          assert defaults["privacy.trackingprotection.enabled"] == "true"
+          print("Candidate preferences match A/B test; Python syntax passed.")
+          PY
