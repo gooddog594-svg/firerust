@@ -68,31 +68,52 @@ class Page(BaseHTTPRequestHandler):
 
 
 def sample(root):
-    memory = cpu = 0
+    memory = 0
+    counters = {}
     for process in [root, *root.children(recursive=True)]:
         try:
-            memory += process.memory_info().private
-            times = process.cpu_times()
-            cpu += times.user + times.system
+            with process.oneshot():
+                identity = (process.pid, process.create_time())
+                private = process.memory_info().private
+                times = process.cpu_times()
+            memory += private
+            counters[identity] = times.user + times.system
         except psutil.NoSuchProcess:
             continue
-    return memory / 1048576, cpu
+    return memory / 1048576, counters
+
+
+def cpu_delta(previous, current, previous_wall):
+    """Count observed CPU work without subtracting counters of exited processes."""
+    total = 0.0
+    for identity, counter in current.items():
+        if identity in previous:
+            total += max(0.0, counter - previous[identity])
+        elif identity[1] >= previous_wall:
+            total += max(0.0, counter)
+    return total
 
 
 def sample_window(root, seconds):
     start = time.monotonic()
-    _, before = sample(root)
+    previous_wall = time.time()
+    _, previous = sample(root)
     memory = []
+    cpu = 0.0
     for _ in range(seconds // 2):
         time.sleep(2)
-        private, cpu = sample(root)
+        wall = time.time()
+        private, current = sample(root)
         memory.append(private)
-    return statistics.median(memory), 100 * (cpu - before) / (time.monotonic() - start)
+        cpu += cpu_delta(previous, current, previous_wall)
+        previous, previous_wall = current, wall
+    return statistics.median(memory), 100 * cpu / (time.monotonic() - start)
 
 
 def measure(url, baseline, profile, compare_services=False):
     options = webdriver.FirefoxOptions()
-    options.binary_location = str(Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust/runtime/firefox.exe")
+    options.binary_location = os.environ.get("FIRERUST_BROWSER") or str(
+        Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust/runtime/firefox.exe")
     options.add_argument("-headless")
     chrome = profile / "chrome"
     chrome.mkdir()
@@ -150,6 +171,22 @@ def measure(url, baseline, profile, compare_services=False):
             time.sleep(5)
             memory, cpu = sample_window(root, 24)
             print(f"Timer test baseline={baseline} phase={phase} privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
+        if compare_services:
+            # Exercise the optional providers rather than measuring only page timers.
+            from selenium.webdriver.common.keys import Keys
+            browser.switch_to.window(tabs[0])
+            with browser.context("chrome"):
+                bar = browser.find_element("id", "urlbar-input")
+                for query in ("weather", "python", "calendar", "mozilla", "local"):
+                    bar.send_keys(Keys.CONTROL, "l")
+                    bar.send_keys(query)
+                    time.sleep(1)
+                    bar.send_keys(Keys.ESCAPE)
+                bar.send_keys(Keys.CONTROL, "l")
+                bar.send_keys("local")
+                memory, cpu = sample_window(root, 24)
+                print(f"Timer test baseline={baseline} phase=urlbar privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
+                bar.send_keys(Keys.ESCAPE)
         browser.switch_to.window(tabs[1])
         browser.back()
         assert browser.current_url == url + "idle/0"
