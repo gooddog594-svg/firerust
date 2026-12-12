@@ -1,0 +1,33 @@
+name: FireRust WebKit preview
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/firerust-webkit.yml']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}\browsers
+    steps:
+      - name: Fetch WebKit
+        shell: pwsh
+        run: |
+          npm install --ignore-scripts playwright-core@latest
+          node node_modules/playwright-core/cli.js install webkit
+          $exe = node -p "require('playwright-core').webkit.executablePath()"
+          $dir = Split-Path $exe
+          "RUNTIME=$dir" >> $env:GITHUB_ENV
+          Get-ChildItem $dir -Name
+          node -p "require('playwright-core/package.json').version"
+          python -m pip install pefile -q
+          @'
+          import pefile, os, glob
+          for path in glob.glob(os.environ['RUNTIME']+'/*WebKit*.dll'):
+              dll=pefile.PE(path, fast_load=True)
+              dll.parse_data_directories(directories=[0])
+              print([s.name for s in dll.DIRECTORY_ENTRY_EXPORT.symbols if s.name and s.name.startswith((b"WKView",b"WKPageCreate",b"WKPageConfiguration",b"WKPageLoadURL"))])
+          '@ | python -
