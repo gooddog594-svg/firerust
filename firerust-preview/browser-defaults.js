@@ -66,6 +66,17 @@ pref("browser.tabs.min_inactive_duration_before_unload", 60000);
 
 // No dashboard thumbnails or optional address-bar providers in the minimal UI.
 // Keep history, bookmarks, open tabs and direct Google searches available.
+// Do not initialise the unused Firefox Suggest Rust store or optional providers.
+// Keep local history, bookmarks, open tabs, and direct Google search intact.
+pref("browser.urlbar.quicksuggest.rustEnabled", false);
+pref("browser.urlbar.suggest.clipboard", false);
+pref("browser.urlbar.suggest.flightStatus", false);
+pref("browser.urlbar.suggest.market", false);
+pref("browser.urlbar.suggest.wikipedia", false);
+pref("browser.urlbar.suggest.amp", false);
+pref("browser.urlbar.suggest.realtimeOptIn", false);
+pref("browser.urlbar.suggest.importantDates", false);
+pref("browser.urlbar.suggest.sports", false);
 pref("browser.pagethumbnails.capturing_disabled", true);
 pref("browser.urlbar.suggest.topsites", false);
 pref("browser.urlbar.suggest.remotetab", false);
