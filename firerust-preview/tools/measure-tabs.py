@@ -1,6 +1,7 @@
 """Compare two FireRust configurations using the same installed Windows runtime."""
 import argparse
 import os
+import re
 import statistics
 import struct
 import tempfile
@@ -131,6 +132,13 @@ def measure(url, baseline, profile, compare_services=False):
     options.add_argument("-headless")
     chrome = profile / "chrome"
     chrome.mkdir()
+    # Match the installed FireRust profile: the installer seeds prefs.js from
+    # browser-defaults.js. Gecko's default branch alone is not sufficient.
+    defaults_file = Path("browser-defaults.js")
+    if not defaults_file.is_file():
+        raise FileNotFoundError("browser-defaults.js is required for an accurate profile")
+    user_prefs = re.sub(r"(?m)^pref\\(", "user_pref(", defaults_file.read_text(encoding="utf-8"))
+    (profile / "prefs.js").write_text(user_prefs, encoding="utf-8")
     style = Path("previous-tab.css" if baseline and not compare_services else "userContent.css")
     (chrome / "userContent.css").write_bytes(style.read_bytes())
     options.add_argument("-profile")
