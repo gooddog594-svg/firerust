@@ -1,5 +1,14 @@
 {
   "policies": {
+    "SearchEngines": {
+      "Default": "Google",
+      "DefaultPrivate": "Google",
+      "PreventInstalls": true,
+      "Remove": ["Bing", "DuckDuckGo", "Wikipedia (en)", "eBay", "Ecosia", "Perplexity", "Reddit", "YouTube"]
+    },
+    "GenerativeAI": { "Enabled": false, "Locked": true },
+    "DisableFirefoxStudies": true,
+    "UserMessaging": { "MoreFromMozilla": false },
     "DisableFirefoxAccounts": true,
     "PrintingEnabled": false,
     "Preferences": {

@@ -1,0 +1,20 @@
+/* FireRust settings v1 */
+@-moz-document url-prefix("about:preferences"), url-prefix("about:settings"), url-prefix("chrome://browser/content/preferences/preferences.xhtml") {
+  #category-sync,
+  #category-languages,
+  #category-ai-features,
+  #category-experimental,
+  #category-about-firefox,
+  #category-more-from-mozilla,
+  #languagesGroup,
+  #browserLanguagesBox,
+  #languagesBox,
+  [groupid="browserLanguage"],
+  [groupid="websiteLanguage"],
+  [groupid="account"],
+  [groupid="sync"],
+  [data-l10n-id="pane-account-sync-title2"] {
+    display: none !important;
+  }
+}
+

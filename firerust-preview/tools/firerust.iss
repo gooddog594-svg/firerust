@@ -1,7 +1,7 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.6.0
+AppVersion=0.7.0
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -16,6 +16,7 @@ DisableProgramGroupPage=yes
 [Files]
 Source: "policies.json"; DestDir: "{app}\runtime\distribution"; Flags: ignoreversion
 Source: "menu.css"; Flags: dontcopy
+Source: "settings.css"; Flags: dontcopy
 Source: "userContent.css"; DestDir: "{localappdata}\FireRust\profile\chrome"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "home.html"; DestDir: "{app}\home"; Flags: ignoreversion
 Source: "firefox.png"; DestDir: "{app}\home"; Flags: ignoreversion
@@ -38,20 +39,26 @@ Filename: "{app}\FireRust.exe"; Parameters: "--initialize-homepage"; Flags: wait
 Filename: "{app}\FireRust.exe"; Description: "Open FireRust"; Flags: postinstall nowait skipifsilent
 
 [Code]
-procedure CurStepChanged(CurStep: TSetupStep);
+procedure AppendStyles(Target, SourceName, Marker: String);
 var
   Stylesheet: String;
   Existing, Rules: AnsiString;
 begin
-  if CurStep <> ssPostInstall then Exit;
-  Stylesheet := ExpandConstant('{localappdata}\FireRust\profile\chrome\userChrome.css');
-  ExtractTemporaryFile('menu.css');
+  Stylesheet := ExpandConstant('{localappdata}\FireRust\profile\chrome\') + Target;
+  ExtractTemporaryFile(SourceName);
   if not LoadStringFromFile(Stylesheet, Existing) then
     RaiseException('Could not read the FireRust toolbar stylesheet.');
-  if not LoadStringFromFile(ExpandConstant('{tmp}\menu.css'), Rules) then
+  if not LoadStringFromFile(ExpandConstant('{tmp}\') + SourceName, Rules) then
     RaiseException('Could not read the FireRust menu styles.');
-  if Pos('FireRust minimal menus v1', String(Existing)) = 0 then
+  if Pos(Marker, String(Existing)) = 0 then
     if not SaveStringToFile(Stylesheet, #13#10 + Rules, True) then
       RaiseException('Could not update the FireRust menu styles.');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then Exit;
+  AppendStyles('userChrome.css', 'menu.css', 'FireRust minimal menus v1');
+  AppendStyles('userContent.css', 'settings.css', 'FireRust settings v1');
 end;
 
