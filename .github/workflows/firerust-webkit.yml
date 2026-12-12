@@ -28,5 +28,16 @@ jobs:
           import pefile,glob
           dll=pefile.PE(glob.glob("browsers/**/WebKit2.dll",recursive=True)[0],fast_load=True)
           dll.parse_data_directories(directories=[0])
-          print([s.name for s in dll.DIRECTORY_ENTRY_EXPORT.symbols if s.name and s.name.startswith((b"WKView",b"WKPageCopy",b"WKPageConfiguration",b"WKPageLoad",b"WKInitialize",b"WKPageGo",b"WKPageReload",b"WKContextCreate",b"WKStringGet",b"WKURLCopy"))])
+          names=[s.name for s in dll.DIRECTORY_ENTRY_EXPORT.symbols if s.name]
+          print(len(names),names[:8], [x for x in names if b'WKViewCreate' in x])
           '@ | python -
+          $p = Start-Process $exe -ArgumentList 'about:blank' -PassThru
+          Start-Sleep -Seconds 5
+          $p.Refresh()
+          $p | Select-Object MainWindowTitle,MainWindowHandle,HasExited
+          Add-Type -AssemblyName UIAutomationClient
+          if ($p.MainWindowHandle) {
+            $w = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+            $w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.ClassName + ' ' + $_.Current.Name } | Select-Object -First 20
+            $p.Kill($true)
+          }
