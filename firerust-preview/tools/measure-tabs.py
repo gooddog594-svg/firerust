@@ -1,8 +1,10 @@
 """Compare two FireRust configurations using the same installed Windows runtime."""
 import os
 import statistics
+import struct
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -10,12 +12,32 @@ import psutil
 from selenium import webdriver
 
 
+def test_image():
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+    header = struct.pack(">IIBBBBB", 1600, 1000, 8, 2, 0, 0, 0)
+    row = b"\0" + bytes(range(240)) * 20
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(row * 1000)) + chunk(b"IEND", b""))
+
+
+IMAGE = test_image()
+
+
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
+        if self.path.endswith(".png"):
+            self.send_header("Content-Type", "image/png")
+            self.end_headers()
+            self.wfile.write(IMAGE)
+            return
         self.send_header("Content-Type", "text/html")
         self.end_headers()
         self.wfile.write(b"<!doctype html><title>Local tab test</title>")
+        if self.path.startswith("/history/"):
+            self.wfile.write(f'<img src="{self.path}.png">'.encode())
         self.wfile.write(b"<article><h2>Local article</h2><p>Sample page content.</p></article>" * 500)
         if not self.path.startswith("/busy/"):
             return
@@ -58,10 +80,11 @@ def measure(url, baseline):
     options.binary_location = str(Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust/runtime/firefox.exe")
     options.add_argument("-headless")
     if baseline:
-        options.set_preference("browser.cache.memory.capacity", 12288)
-        options.set_preference("browser.sessionhistory.max_total_viewers", 2)
-        options.set_preference("dom.min_background_timeout_value", 4000)
-        options.set_preference("dom.timeout.background_budget_regeneration_rate", 250)
+        options.set_preference("image.mem.surfacecache.min_expiration_ms", 60000)
+        options.set_preference("image.mem.surfacecache.size_factor", 4)
+        options.set_preference("browser.tabs.remote.warmup.enabled", True)
+        options.set_preference("dom.timeout.background_throttling_max_budget", 50)
+        options.set_preference("dom.timeout.background_budget_regeneration_rate", 500)
     with webdriver.Firefox(options=options) as browser:
         root = psutil.Process(browser.capabilities["moz:processID"])
         for _ in range(8):
@@ -72,6 +95,10 @@ def measure(url, baseline):
                 browser.switch_to.window(tab)
                 if phase == "idle":
                     browser.get(f"{url}history/{index}")
+                    assert browser.execute_async_script("""
+                        const done = arguments[0];
+                        document.images[0].decode().then(() => done(true), () => done(false));
+                    """)
                 browser.get(f"{url}{phase}/{index}")
             browser.switch_to.window(tabs[0])
             time.sleep(10)
