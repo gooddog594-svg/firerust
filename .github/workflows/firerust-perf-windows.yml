@@ -8,6 +8,7 @@ on:
       - 'firerust-preview/tools/measure-tabs.py'
       - 'firerust-preview/tools/build-tab-style.ps1'
       - 'firerust-preview/tools/userContent.css'
+      - 'firerust-preview/tools/policies.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +23,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($file in 'tools/measure-tabs.py','tools/build-tab-style.ps1','tools/userContent.css','browser-defaults.js') {
+          foreach ($file in 'tools/measure-tabs.py','tools/build-tab-style.ps1','tools/userContent.css','browser-defaults.js','tools/policies.json') {
             $encoded = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String
             if ($LASTEXITCODE) { throw "Could not fetch $file" }
             [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($encoded))
@@ -41,6 +42,8 @@ jobs:
           } finally { $archive.Dispose() }
           ./build-tab-style.ps1
           Copy-Item browser-defaults.js core/defaults/pref/firerust.js
+          New-Item -ItemType Directory -Force core/distribution | Out-Null
+          Copy-Item policies.json core/distribution/policies.json
           $browser = (Resolve-Path core/firefox.exe).Path
           "FIRERUST_BROWSER=$browser" >> $env:GITHUB_ENV
           $runtimeVersion = (Get-Item $browser).VersionInfo.FileVersion
