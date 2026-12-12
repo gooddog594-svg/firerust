@@ -46,16 +46,26 @@ jobs:
         run: |
           python -u measure-tabs.py --compare-services 2>&1 | Tee-Object -FilePath benchmark.txt
           if ($LASTEXITCODE) { throw 'Benchmark failed' }
-          $rows = @(Select-String -Path benchmark.txt -Pattern 'Timer test baseline=(True|False) phase=(newtabs|idle|busy|urlbar) privateMiB=([0-9.]+) corePercent=([0-9.]+)' | ForEach-Object {
+          $rows = @(Select-String -Path benchmark.txt -Pattern 'Timer test baseline=(True|False) phase=(newtabs|idle|busy|urlbar) privateMiB=([0-9.]+) peakPrivateMiB=([0-9.]+) processes=([0-9]+) corePercent=([0-9.]+)' | ForEach-Object {
             $m = $_.Matches[0]
-            [pscustomobject]@{baseline=$m.Groups[1].Value; phase=$m.Groups[2].Value; privateMiB=[double]$m.Groups[3].Value; corePercent=[double]$m.Groups[4].Value}
+            [pscustomobject]@{baseline=$m.Groups[1].Value; phase=$m.Groups[2].Value; privateMiB=[double]$m.Groups[3].Value; peakPrivateMiB=[double]$m.Groups[4].Value; processes=[int]$m.Groups[5].Value; corePercent=[double]$m.Groups[6].Value}
           })
-          if ($rows.Count -ne 16) { throw "Expected 16 measurements, found $($rows.Count)" }
+          $startup = @(Select-String -Path benchmark.txt -Pattern 'Startup test baseline=(True|False) elapsedMs=([0-9.]+)' | ForEach-Object {
+            $m = $_.Matches[0]
+            [pscustomobject]@{baseline=$m.Groups[1].Value; elapsedMs=[double]$m.Groups[2].Value}
+          })
+          if ($rows.Count -ne 16) { throw "Expected 16 phase measurements, found $($rows.Count)" }
+          if ($startup.Count -ne 4) { throw "Expected 4 startup measurements, found $($startup.Count)" }
           foreach ($group in $rows | Group-Object baseline,phase) {
             if ($group.Count -ne 2) { throw "Missing repeated trial: $($group.Name)" }
           }
-          $rows | ConvertTo-Json | Set-Content benchmark.json
+          foreach ($group in $startup | Group-Object baseline) {
+            if ($group.Count -ne 2) { throw "Missing repeated startup trial: $($group.Name)" }
+          }
+          $rows | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM benchmark.json
+          $startup | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM startup.json
           $rows | Format-Table
+          $startup | Format-Table
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -63,4 +73,5 @@ jobs:
           path: |
             benchmark.txt
             benchmark.json
+            startup.json
           if-no-files-found: warn
