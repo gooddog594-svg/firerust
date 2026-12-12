@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           ref="${{ github.event.pull_request.head.sha || github.sha }}"
-          for file in browser-defaults.js tools/measure-tabs.py; do
+          for file in browser-defaults.js tools/measure-tabs.py tools/policies.json; do
             gh api "repos/$GITHUB_REPOSITORY/contents/firerust-preview/$file?ref=$ref" --jq .content | base64 -d > "${file##*/}"
           done
           for file in browser/app/profile/firefox.js browser/components/urlbar/UrlbarPrefs.sys.mjs browser/components/urlbar/private/SuggestBackendRust.sys.mjs toolkit/components/thumbnails/PageThumbs.sys.mjs browser/modules/WindowsJumpLists.sys.mjs; do
@@ -27,12 +27,17 @@ jobs:
           python -m py_compile measure-tabs.py
           python - <<'PY'
           import ast
+          import json
           import re
           from pathlib import Path
           source = Path("browser-defaults.js").read_text()
           pairs = re.findall(r'^pref\("([^"]+)",\s*(.*?)\);$', source, re.M)
           defaults = dict(pairs)
           assert len(defaults) == len(pairs), "duplicate defaults"
+          policy = json.loads(Path("policies.json").read_text())["policies"]["Preferences"]
+          assert policy["browser.sessionhistory.max_total_viewers"]["Value"] == 0
+          assert policy["browser.cache.memory.capacity"]["Value"] == 4096
+          assert policy["dom.ipc.processCount.webIsolated"]["Value"] == 1
           urlbar_prefs = set(re.findall(r'\["([^"]+)",', Path("UrlbarPrefs.sys.mjs").read_text()))
           firefox_prefs = set(re.findall(r'pref\("([^"]+)"', Path("firefox.js").read_text()))
           for name in defaults:
