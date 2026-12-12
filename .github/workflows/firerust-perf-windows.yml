@@ -2,7 +2,12 @@ name: FireRust Windows performance experiment
 on:
   push:
     branches: [perf-v019]
-    paths: ['.github/workflows/firerust-perf-windows.yml']
+    paths:
+      - '.github/workflows/firerust-perf-windows.yml'
+      - 'firerust-preview/browser-defaults.js'
+      - 'firerust-preview/tools/measure-tabs.py'
+      - 'firerust-preview/tools/build-tab-style.ps1'
+      - 'firerust-preview/tools/userContent.css'
   workflow_dispatch:
 permissions:
   contents: read
