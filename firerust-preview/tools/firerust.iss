@@ -1,7 +1,7 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.3.0
+AppVersion=0.4.0
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -14,6 +14,7 @@ WizardStyle=modern
 DisableProgramGroupPage=yes
 
 [Files]
+Source: "userChrome.css"; DestDir: "{localappdata}\FireRust\profile\chrome"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "FireRust.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "core\*"; DestDir: "{app}\runtime"; Excludes: "onnxruntime.dll,mozinference.dll"; Flags: recursesubdirs ignoreversion createallsubdirs
 Source: "browser-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion

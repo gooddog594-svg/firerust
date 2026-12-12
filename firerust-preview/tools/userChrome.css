@@ -1,0 +1,14 @@
+/* Keep navigation, security indicators, downloads and extension actions accessible. */
+:root:not([customizing]) :is(
+  #firefox-view-button,
+  #sidebar-button,
+  #fxa-toolbar-menu-button,
+  #star-button-box,
+  #reader-mode-button,
+  #translations-button,
+  #PersonalToolbar,
+  #nav-bar toolbarspring
+) {
+  display: none !important;
+}
+

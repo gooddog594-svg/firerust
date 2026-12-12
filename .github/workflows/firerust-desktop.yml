@@ -15,7 +15,7 @@ jobs:
       - name: Prepare signed Mozilla runtime and Rust launcher
         shell: pwsh
         run: |
-          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','browser-defaults.js') {
+          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','browser-defaults.js') {
             gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String | ForEach-Object {
               [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
             }
@@ -41,7 +41,14 @@ jobs:
             if (Test-Path "$app\runtime\$file") { throw "Unexpected ML library $file" }
           }
           if (!(Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("dom.ipc.processPrelaunch.enabled", false);')) { throw 'Missing lean profile settings' }
-          $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -screenshot "{0}\test.png" about:blank' -f $PWD) -PassThru
+          if (!(Test-Path "$env:LOCALAPPDATA\FireRust\profile\chrome\userChrome.css")) { throw 'Missing minimal toolbar stylesheet' }
+          $archive = [IO.Compression.ZipFile]::OpenRead("$app\runtime\browser\omni.ja")
+          try {
+            foreach ($script in 'ext-browser.js','ext-tabs.js') {
+              if (!$archive.GetEntry("chrome/browser/content/browser/parent/$script")) { throw "Missing extension module $script" }
+            }
+          } finally { $archive.Dispose() }
+          $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -screenshot "{0}\test.png" about:addons' -f $PWD) -PassThru
           if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path test.png)) { throw 'Browser launch failed' }
           $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
           if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $prefs)) { throw 'Uninstall failed' }
@@ -54,4 +61,4 @@ jobs:
           $old = gh release view v0.2.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
           $size = (Get-Item FireRust-Setup-x64.exe).Length
           Write-Host "Installer bytes: previous=$old current=$size"
-          gh release create v0.3.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.3.0 Preview' --notes 'Smaller Windows x64 offline installer. Removes local ML libraries and disables spare content processes, speculative page loads and remote search suggestions by default. Local AI features are unavailable. New tabs may take longer to open. Close FireRust before upgrading. Existing profile settings take priority. Unsigned preview using the Firefox interface.'
+          gh release create v0.4.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.4.0 Preview' --notes 'Minimal FireRust for Windows x64. Includes the Firefox runtime and WebExtensions. Hides extra toolbar controls and disables Sync, translation, local AI, recommendations and tab previews by default. Close FireRust before upgrading. Existing profile preferences and custom userChrome.css take priority. The unsigned offline installer keeps your profile on uninstall.'

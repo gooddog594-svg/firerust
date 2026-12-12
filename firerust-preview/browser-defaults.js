@@ -25,6 +25,21 @@ pref("browser.search.suggest.enabled", false);
 pref("browser.ml.enable", false);
 pref("browser.ml.chat.enabled", false);
 
+// Minimal browsing interface. Keep the extension manager and toolbar actions.
+pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+pref("browser.tabs.hoverPreview.enabled", false);
+pref("browser.tabs.groups.smart.enabled", false);
+pref("browser.translations.enable", false);
+pref("identity.fxaccounts.enabled", false);
+pref("browser.discovery.enabled", false);
+pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
+pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+pref("browser.urlbar.suggest.weather", false);
+pref("browser.urlbar.suggest.trending", false);
+pref("browser.urlbar.suggest.quicksuggest.nonsponsored", false);
+pref("browser.urlbar.suggest.yelp", false);
+pref("browser.urlbar.suggest.yelpRealtime", false);
+
 // Keep first launch focused on the browser.
 pref("browser.shell.checkDefaultBrowser", false);
 pref("startup.homepage_welcome_url", "");
