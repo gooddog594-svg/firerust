@@ -85,6 +85,10 @@ def measure(url, baseline):
         options.set_preference("browser.tabs.remote.warmup.enabled", True)
         options.set_preference("dom.timeout.background_throttling_max_budget", 50)
         options.set_preference("dom.timeout.background_budget_regeneration_rate", 500)
+    else:
+        # Selenium creates a temporary profile outside the installed profile.
+        options.set_preference("image.mem.surfacecache.min_expiration_ms", 10000)
+        options.set_preference("image.mem.surfacecache.size_factor", 8)
     with webdriver.Firefox(options=options) as browser:
         root = psutil.Process(browser.capabilities["moz:processID"])
         for _ in range(8):

@@ -16,8 +16,6 @@
       "extensions.getAddons.showPane": { "Value": false, "Status": "locked" },
       "extensions.htmlaboutaddons.recommendations.enabled": { "Value": false, "Status": "locked" },
       "browser.cache.memory.capacity": { "Value": 8192, "Status": "default" },
-      "image.mem.surfacecache.min_expiration_ms": { "Value": 10000, "Status": "default" },
-      "image.mem.surfacecache.size_factor": { "Value": 8, "Status": "default" },
       "browser.tabs.remote.warmup.enabled": { "Value": false, "Status": "default" },
       "dom.timeout.background_throttling_max_budget": { "Value": 10, "Status": "default" },
       "browser.sessionhistory.max_total_viewers": { "Value": 0, "Status": "default" },

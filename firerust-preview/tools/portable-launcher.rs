@@ -24,6 +24,16 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     }
     let path = profile.join("prefs.js");
     let mut prefs = fs::read_to_string(&path)?;
+    // Image cache limits are read at startup and aren't applied by Preferences policy.
+    for (name, value) in [
+        ("image.mem.surfacecache.min_expiration_ms", 10000),
+        ("image.mem.surfacecache.size_factor", 8),
+    ] {
+        let prefix = format!("user_pref(\"{name}\",");
+        if !prefs.lines().any(|line| line.trim_start().starts_with(&prefix)) {
+            prefs.push_str(&format!("\n{prefix} {value});\n"));
+        }
+    }
     let old_tabs = r#"user_pref("browser.newtabpage.enabled", false);"#;
     let new_tabs = r#"user_pref("browser.newtabpage.enabled", true);"#;
     prefs = prefs.replace(old_tabs, new_tabs);
