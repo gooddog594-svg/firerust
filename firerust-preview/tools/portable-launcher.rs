@@ -83,14 +83,19 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
     if installed && arguments.len() == 1 && arguments[0] == "--initialize-homepage" {
         return initialize_homepage(folder, &profile).map(|()| 0);
     }
-    let status = Command::new(browser)
+    let mut child = Command::new(browser)
         .current_dir(runtime)
         .arg("-wait-for-browser")
         .arg("-no-remote")
         .arg("-profile")
         .arg(profile)
         .args(arguments)
-        .status()?;
+        .spawn()?;
+    // Desktop shortcuts need no resident launcher. Command-line tests need the exit code.
+    if installed && arguments.is_empty() {
+        return Ok(0);
+    }
+    let status = child.wait()?;
     Ok(status.code().unwrap_or(1))
 }
 

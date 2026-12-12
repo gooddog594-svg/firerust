@@ -1,4 +1,10 @@
-/* FireRust settings v1 */
+/* FireRust settings v2 */
+@-moz-document url-prefix("about:addons"), url-prefix("chrome://mozapps/content/extensions/aboutaddons.html") {
+  #category-plugin,
+  #category-discover {
+    display: none !important;
+  }
+}
 @-moz-document url-prefix("about:preferences"), url-prefix("about:settings"), url-prefix("chrome://browser/content/preferences/preferences.xhtml") {
   #category-sync,
   #category-languages,
@@ -12,6 +18,14 @@
   [groupid="browserLanguage"],
   [groupid="websiteLanguage"],
   [groupid="account"],
+  [groupid="accountDisabled"],
+  [groupid="backup"],
+  #accountDisabled,
+  #fxaAccountDisabled,
+  #backupSettings,
+  [data-subcategory="backup"],
+  setting-group:has(backup-settings),
+  [data-l10n-id="settings-data-backup-header2"],
   [groupid="sync"],
   [data-l10n-id="pane-account-sync-title2"] {
     display: none !important;
