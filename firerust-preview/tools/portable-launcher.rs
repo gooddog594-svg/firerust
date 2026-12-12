@@ -24,13 +24,16 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     }
     let path = profile.join("prefs.js");
     let mut prefs = fs::read_to_string(&path)?;
+    let old_tabs = r#"user_pref("browser.newtabpage.enabled", false);"#;
+    let new_tabs = r#"user_pref("browser.newtabpage.enabled", true);"#;
+    prefs = prefs.replace(old_tabs, new_tabs);
     let key = "user_pref(\"browser.startup.homepage\",";
     let setting = format!("{key} \"{url}\");");
     match prefs.lines().find(|line| line.starts_with(key)) {
         Some(line) if line == format!("{key} \"about:blank\");") => {
             prefs = prefs.replacen(line, &setting, 1);
         }
-        Some(_) => return Ok(()),
+        Some(_) => {}
         None => prefs.push_str(&format!("\n{setting}\n")),
     }
     let temp = profile.join(format!("home-{}.tmp", process::id()));

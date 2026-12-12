@@ -9,7 +9,11 @@ pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
 
 // Start with a blank page and avoid fetching optional dashboard content.
 pref("browser.startup.homepage", "about:blank");
-pref("browser.newtabpage.enabled", false);
+pref("browser.newtabpage.enabled", true);
+pref("browser.newtabpage.activity-stream.feeds.topsites", false);
+pref("browser.newtabpage.activity-stream.feeds.section.highlights", false);
+pref("browser.newtabpage.activity-stream.showSearch", false);
+pref("browser.newtabpage.activity-stream.discoverystream.enabled", false);
 pref("browser.newtab.preload", false);
 pref("browser.newtabpage.activity-stream.showWeather", false);
 pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);

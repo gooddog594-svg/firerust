@@ -1,4 +1,6 @@
 @-moz-document url("about:newtab"), url("chrome://browser/content/blanktab.html") {
+  body { display: none !important; }
+  html { background: Canvas !important; color-scheme: light dark !important; }
   html::before {
     content: "" !important;
     position: fixed !important;
