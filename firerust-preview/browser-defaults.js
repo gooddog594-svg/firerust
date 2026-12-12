@@ -64,3 +64,13 @@ pref("browser.tabs.unloadTabInContextMenu", true);
 // Under memory pressure, let Gecko consider tabs inactive for one minute.
 pref("browser.tabs.min_inactive_duration_before_unload", 60000);
 
+// No dashboard thumbnails or optional address-bar providers in the minimal UI.
+// Keep history, bookmarks, open tabs and direct Google searches available.
+pref("browser.pagethumbnails.capturing_disabled", true);
+pref("browser.urlbar.suggest.topsites", false);
+pref("browser.urlbar.suggest.remotetab", false);
+pref("browser.urlbar.suggest.addons", false);
+pref("browser.urlbar.suggest.mdn", false);
+pref("browser.urlbar.suggest.temporal", false);
+pref("browser.urlbar.suggest.quickactions", false);
+pref("browser.urlbar.suggest.recentsearches", false);
