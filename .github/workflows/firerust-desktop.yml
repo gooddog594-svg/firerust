@@ -34,10 +34,11 @@ jobs:
             [IO.Compression.ZipFileExtensions]::ExtractToFile($logo, (Join-Path $PWD 'firefox.png'))
           } finally { $archive.Dispose() }
           $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD 'firefox.png')))
-          $previous = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/userContent.css?ref=335e00f70b2c570450ed7b3e0b7352f17e221606" --jq .content | Out-String
-          $css = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($previous))
-          $css.Replace('LOGO_DATA',$data) | Set-Content baseline.css -Encoding utf8NoBOM
           ./build-tab-style.ps1
+          $before = (Get-Item previous-tab.css).Length
+          $after = (Get-Item userContent.css).Length
+          Write-Host "Tab CSS bytes before=$before after=$after"
+          if ($after -ge $before) { throw 'Tab style did not shrink' }
           $config = [IO.Compression.ZipFile]::OpenRead((Resolve-Path core/browser/omni.ja).Path)
           $policy = Get-Content policies.json -Raw | ConvertFrom-Json
           $providers = $policy.policies.SearchEngines.Remove
@@ -214,7 +215,7 @@ jobs:
           Set-Location output
           $hash = (Get-FileHash FireRust-Setup-x64.exe).Hash.ToLowerInvariant()
           "$hash  FireRust-Setup-x64.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
-          $old = gh release view v0.16.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
+          $old = gh release view v0.17.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
           $size = (Get-Item FireRust-Setup-x64.exe).Length
           Write-Host "Installer bytes: previous=$old current=$size"
-          gh release create v0.17.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.17.0 Preview' --notes 'Windows x64 Gecko preview with a script-free new tab and local Firefox wordmark. Removes the dashboard from new tabs and disables unused homepage caching and speculative bookmark connections. Includes extension support. Close FireRust before upgrading. Unsigned installer.'
+          gh release create v0.18.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.18.0 Preview' --notes 'Windows x64 Gecko preview with simpler new tab logo gradients. Upgrades replace only matching stock v0.17 styles. Close FireRust before upgrading. Unsigned installer.'
