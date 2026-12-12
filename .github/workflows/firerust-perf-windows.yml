@@ -38,7 +38,8 @@ jobs:
           Copy-Item browser-defaults.js core/defaults/pref/firerust.js
           $browser = (Resolve-Path core/firefox.exe).Path
           "FIRERUST_BROWSER=$browser" >> $env:GITHUB_ENV
-          Write-Host "Mozilla runtime version: $((Get-Item $browser).VersionInfo.FileVersion)"
+          $runtimeVersion = (Get-Item $browser).VersionInfo.FileVersion
+          "Mozilla runtime version: $runtimeVersion" | Set-Content -Encoding utf8NoBOM runtime-version.txt
           python -m pip install --quiet selenium psutil==6.1.1
           if ($LASTEXITCODE) { throw 'Dependencies failed' }
       - name: Benchmark optional services and verify navigation
@@ -62,8 +63,28 @@ jobs:
           foreach ($group in $startup | Group-Object baseline) {
             if ($group.Count -ne 2) { throw "Missing repeated startup trial: $($group.Name)" }
           }
+          $summary = foreach ($phase in 'newtabs','idle','busy','urlbar') {
+            $control = @($rows | Where-Object { $_.baseline -eq 'True' -and $_.phase -eq $phase })
+            $optimized = @($rows | Where-Object { $_.baseline -eq 'False' -and $_.phase -eq $phase })
+            $controlRam = ($control | Measure-Object privateMiB -Average).Average
+            $optimizedRam = ($optimized | Measure-Object privateMiB -Average).Average
+            $controlCpu = ($control | Measure-Object corePercent -Average).Average
+            $optimizedCpu = ($optimized | Measure-Object corePercent -Average).Average
+            [pscustomobject]@{
+              phase=$phase
+              controlPrivateMiB=[math]::Round($controlRam,1)
+              optimizedPrivateMiB=[math]::Round($optimizedRam,1)
+              privateRamChangePercent=if ($controlRam) { [math]::Round(100 * ($optimizedRam - $controlRam) / $controlRam,1) } else { $null }
+              controlPeakPrivateMiB=[math]::Round(($control | Measure-Object peakPrivateMiB -Average).Average,1)
+              optimizedPeakPrivateMiB=[math]::Round(($optimized | Measure-Object peakPrivateMiB -Average).Average,1)
+              controlCorePercent=[math]::Round($controlCpu,2)
+              optimizedCorePercent=[math]::Round($optimizedCpu,2)
+            }
+          }
+          $summary | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM summary.json
           $rows | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM benchmark.json
           $startup | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM startup.json
+          $summary | Format-Table
           $rows | Format-Table
           $startup | Format-Table
       - uses: actions/upload-artifact@v4
@@ -74,4 +95,6 @@ jobs:
             benchmark.txt
             benchmark.json
             startup.json
+            summary.json
+            runtime-version.txt
           if-no-files-found: warn
