@@ -15,8 +15,11 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        self.wfile.write(b"""<!doctype html><title>Local timer test</title>
-        <script>
+        self.wfile.write(b"<!doctype html><title>Local tab test</title>")
+        self.wfile.write(b"<article><h2>Local article</h2><p>Sample page content.</p></article>" * 500)
+        if not self.path.startswith("/busy/"):
+            return
+        self.wfile.write(b"""<script>
         setInterval(() => {
             const end = performance.now() + 15;
             while (performance.now() < end) Math.sqrt(performance.now());
@@ -55,23 +58,30 @@ def measure(url, baseline):
     options.binary_location = str(Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust/runtime/firefox.exe")
     options.add_argument("-headless")
     if baseline:
-        options.set_preference("dom.ipc.processCount.webIsolated", 2)
-        options.set_preference("dom.timeout.throttling_delay", 30000)
-        options.set_preference("dom.timeout.background_budget_regeneration_rate", 100)
+        options.set_preference("browser.cache.memory.capacity", 12288)
+        options.set_preference("browser.sessionhistory.max_total_viewers", 2)
+        options.set_preference("dom.min_background_timeout_value", 4000)
+        options.set_preference("dom.timeout.background_budget_regeneration_rate", 250)
     with webdriver.Firefox(options=options) as browser:
         root = psutil.Process(browser.capabilities["moz:processID"])
-        for index in range(8):
-            browser.get(url + str(index))
+        for _ in range(8):
             browser.switch_to.new_window("tab")
-        browser.get("about:blank")
-        time.sleep(8)
-        for phase in ("early", "settled"):
-            if phase == "settled":
-                time.sleep(10)
+        tabs = browser.window_handles
+        for phase in ("idle", "busy"):
+            for index, tab in enumerate(tabs[1:]):
+                browser.switch_to.window(tab)
+                if phase == "idle":
+                    browser.get(f"{url}history/{index}")
+                browser.get(f"{url}{phase}/{index}")
+            browser.switch_to.window(tabs[0])
+            time.sleep(10)
             memory, cpu = sample_window(root, 20)
             print(f"Timer test baseline={baseline} phase={phase} privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
-        browser.switch_to.window(browser.window_handles[0])
-        assert browser.title == "Local timer test"
+        browser.switch_to.window(tabs[1])
+        browser.back()
+        assert browser.current_url == url + "idle/0"
+        browser.forward()
+        assert browser.current_url == url + "busy/0"
 
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
