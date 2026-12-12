@@ -16,7 +16,9 @@ jobs:
         run: |
           set -eu
           file=FireRust-Setup-x64.exe
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/firerust-preview/$file?ref=$GITHUB_SHA" > "$file"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/firerust-preview/$file?ref=$GITHUB_SHA" -o "$file"
           echo "fca5388ccd230e8059913b978d2da8d9974bdb46b6483184aa418fb6649397fa  $file" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           gh release create v0.1.0-preview.1 "$file" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'FireRust Preview 0.1.0 for Windows x64' --notes 'Download FireRust-Setup-x64.exe under Assets and press Enter to install. This unsigned online installer downloads the signed Mozilla Firefox runtime and sets up a Rust launcher, a separate profile and 23 initial preferences. Open FireRust Preview from Start. Full installation and launch testing is pending.'
+
+          gh release view v0.1.0-preview.1 --repo "$GITHUB_REPOSITORY" --json assets,isDraft --jq 'select(.isDraft == false) | .assets[].name' | grep -Fx "$file"
