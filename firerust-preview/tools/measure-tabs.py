@@ -181,7 +181,21 @@ def measure(url, baseline, profile, compare_services=False):
                     ].map(name => Services.prefs.getBoolPref(name));
                 """)
             assert preserved == [True] * 7, f"Core browser features changed: {preserved}"
-            print("Preserved history, bookmarks, open tabs, Google engine, tab unloading and tracking protection.", flush=True)
+            policy_ints = browser.execute_script("""
+                return [
+                    "browser.cache.memory.capacity",
+                    "browser.sessionhistory.max_total_viewers",
+                    "dom.ipc.processCount.webIsolated",
+                    "dom.timeout.throttling_delay",
+                    "dom.timeout.background_budget_regeneration_rate",
+                    "dom.min_background_timeout_value",
+                    "browser.sessionstore.interval",
+                ].map(name => Services.prefs.getIntPref(name));
+            """)
+            assert policy_ints == [4096, 0, 1, 5000, 750, 10000, 30000], (
+                f"FireRust enterprise policy preferences were not applied: {policy_ints}"
+            )
+            print("Preserved history, bookmarks, Google search, tracking protection and all policy resource limits.", flush=True)
         tabs = [browser.current_window_handle]
         browser.get("about:blank")
         for _ in range(8):
