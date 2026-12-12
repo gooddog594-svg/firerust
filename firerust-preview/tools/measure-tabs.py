@@ -160,6 +160,20 @@ def measure(url, baseline, profile, compare_services=False):
                     list(SERVICE_PREFS),
                 )
             assert actual == [not value if baseline else value for value in SERVICE_PREFS.values()]
+            with browser.context("chrome"):
+                preserved = browser.execute_script("""
+                    return [
+                        "browser.urlbar.suggest.history",
+                        "browser.urlbar.suggest.bookmark",
+                        "browser.urlbar.suggest.openpage",
+                        "browser.urlbar.suggest.engines",
+                        "browser.tabs.unloadOnLowMemory",
+                        "privacy.trackingprotection.enabled",
+                        "browser.sessionstore.restore_on_demand",
+                    ].map(name => Services.prefs.getBoolPref(name));
+                """)
+            assert preserved == [True] * 7, f"Core browser features changed: {preserved}"
+            print("Preserved history, bookmarks, open tabs, Google engine, tab unloading and tracking protection.", flush=True)
         tabs = [browser.current_window_handle]
         browser.get("about:blank")
         for _ in range(8):
