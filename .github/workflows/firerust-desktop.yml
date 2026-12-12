@@ -55,10 +55,10 @@ jobs:
               if (!$archive.GetEntry("chrome/browser/content/browser/parent/$script")) { throw "Missing extension module $script" }
             }
           } finally { $archive.Dispose() }
-          $home = (Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
-          if (!$home.EndsWith('/home/home.html')) { throw "Unexpected homepage $home" }
+          $pageUrl = (Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
+          if (!$pageUrl.EndsWith('/home/home.html')) { throw "Unexpected homepage $pageUrl" }
           Add-Type -AssemblyName System.Drawing.Common
-          foreach ($url in $home,'about:newtab') {
+          foreach ($url in $pageUrl,'about:newtab') {
             $png = Join-Path $PWD ("test-" + [guid]::NewGuid() + ".png")
             $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $png,$url) -PassThru
             if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path $png)) { throw "Browser launch failed for $url" }
