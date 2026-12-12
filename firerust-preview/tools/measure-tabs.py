@@ -37,6 +37,7 @@ SERVICE_PREFS = {
     "browser.urlbar.suggest.temporal": False,
     "browser.urlbar.suggest.quickactions": False,
     "browser.urlbar.suggest.recentsearches": False,
+    "browser.taskbar.lists.enabled": False,
 }
 
 
