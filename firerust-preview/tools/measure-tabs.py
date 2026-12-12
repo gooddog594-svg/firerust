@@ -1,4 +1,5 @@
 """Compare two FireRust configurations using the same installed Windows runtime."""
+import argparse
 import os
 import statistics
 import struct
@@ -26,6 +27,17 @@ def test_image():
 
 
 IMAGE = test_image()
+
+SERVICE_PREFS = {
+    "browser.pagethumbnails.capturing_disabled": True,
+    "browser.urlbar.suggest.topsites": False,
+    "browser.urlbar.suggest.remotetab": False,
+    "browser.urlbar.suggest.addons": False,
+    "browser.urlbar.suggest.mdn": False,
+    "browser.urlbar.suggest.temporal": False,
+    "browser.urlbar.suggest.quickactions": False,
+    "browser.urlbar.suggest.recentsearches": False,
+}
 
 
 class Page(BaseHTTPRequestHandler):
@@ -78,13 +90,13 @@ def sample_window(root, seconds):
     return statistics.median(memory), 100 * (cpu - before) / (time.monotonic() - start)
 
 
-def measure(url, baseline, profile):
+def measure(url, baseline, profile, compare_services=False):
     options = webdriver.FirefoxOptions()
     options.binary_location = str(Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust/runtime/firefox.exe")
     options.add_argument("-headless")
     chrome = profile / "chrome"
     chrome.mkdir()
-    style = Path("previous-tab.css" if baseline else "userContent.css")
+    style = Path("previous-tab.css" if baseline and not compare_services else "userContent.css")
     (chrome / "userContent.css").write_bytes(style.read_bytes())
     options.add_argument("-profile")
     options.add_argument(str(profile))
@@ -96,9 +108,20 @@ def measure(url, baseline, profile):
     options.set_preference("image.mem.surfacecache.min_expiration_ms", 10000)
     options.set_preference("image.mem.surfacecache.size_factor", 8)
     options.set_preference("javascript.options.compact_on_user_inactive_delay", 15000)
+    if compare_services:
+        # Identical tab styling and runtime in both arms; isolate the new defaults.
+        for name, value in SERVICE_PREFS.items():
+            options.set_preference(name, not value if baseline else value)
     service = Service(service_args=["--allow-system-access"])
     with webdriver.Firefox(options=options, service=service) as browser:
         root = psutil.Process(browser.capabilities["moz:processID"])
+        if compare_services:
+            with browser.context("chrome"):
+                actual = browser.execute_script(
+                    "return arguments[0].map(name => Services.prefs.getBoolPref(name))",
+                    list(SERVICE_PREFS),
+                )
+            assert actual == [not value if baseline else value for value in SERVICE_PREFS.values()]
         tabs = [browser.current_window_handle]
         browser.get("about:blank")
         for _ in range(8):
@@ -134,9 +157,21 @@ def measure(url, baseline, profile):
         assert browser.current_url == url + "busy/0"
 
 
-with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    for baseline in [True, False, False, True]:
-        with tempfile.TemporaryDirectory() as profile:
-            measure(f"http://127.0.0.1:{server.server_port}/", baseline, Path(profile))
-    server.shutdown()
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compare-services", action="store_true",
+                        help="Compare optional services with identical current tab CSS")
+    args = parser.parse_args()
+    print(f"Comparison: {'optional services' if args.compare_services else 'tab style'}", flush=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for baseline in [True, False, False, True]:
+                with tempfile.TemporaryDirectory() as profile:
+                    measure(f"http://127.0.0.1:{server.server_port}/", baseline, Path(profile), args.compare_services)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()
