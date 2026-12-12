@@ -84,15 +84,15 @@ def measure(url, baseline, profile):
     options.add_argument("-headless")
     chrome = profile / "chrome"
     chrome.mkdir()
-    style = Path("baseline.css" if baseline else "userContent.css")
+    style = Path("previous-tab.css" if baseline else "userContent.css")
     (chrome / "userContent.css").write_bytes(style.read_bytes())
     options.add_argument("-profile")
     options.add_argument(str(profile))
     options.set_preference("toolkit.legacyUserProfileCustomizations.stylesheets", True)
-    options.set_preference("browser.newtabpage.enabled", baseline)
-    options.set_preference("browser.startup.homepage.abouthome_cache.enabled", baseline)
-    options.set_preference("browser.places.speculativeConnect.enabled", baseline)
-    options.set_preference("browser.urlbar.quicksuggest.online.enabled", baseline)
+    options.set_preference("browser.newtabpage.enabled", False)
+    options.set_preference("browser.startup.homepage.abouthome_cache.enabled", False)
+    options.set_preference("browser.places.speculativeConnect.enabled", False)
+    options.set_preference("browser.urlbar.quicksuggest.online.enabled", False)
     options.set_preference("image.mem.surfacecache.min_expiration_ms", 10000)
     options.set_preference("image.mem.surfacecache.size_factor", 8)
     options.set_preference("javascript.options.compact_on_user_inactive_delay", 15000)
@@ -110,7 +110,7 @@ def measure(url, baseline, profile):
         time.sleep(3)
         nodes = browser.execute_script("return document.querySelectorAll('*').length")
         print(f"New tab baseline={baseline} nodes={nodes}", flush=True)
-        assert (nodes > 10) == baseline
+        assert 0 < nodes <= 10
         memory, cpu = sample_window(root, 24)
         print(f"Timer test baseline={baseline} phase=newtabs privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
         for phase in ("idle", "busy"):
@@ -140,4 +140,3 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
         with tempfile.TemporaryDirectory() as profile:
             measure(f"http://127.0.0.1:{server.server_port}/", baseline, Path(profile))
     server.shutdown()
-
