@@ -70,10 +70,11 @@ jobs:
           root = Path(os.environ["LOCALAPPDATA"])
           options.binary_location = str(root / "Programs/FireRust/runtime/firefox.exe")
           options.add_argument("-headless")
-          options.add_argument("-remote-allow-system-access")
+          from selenium.webdriver.firefox.service import Service
+          service = Service(service_args=["--allow-system-access"])
           options.add_argument("-profile")
           options.add_argument(str(root / "FireRust/profile"))
-          with webdriver.Firefox(options=options) as driver:
+          with webdriver.Firefox(options=options, service=service) as driver:
               driver.set_window_size(900, 800)
               original = set(driver.window_handles)
               with driver.context("chrome"):
