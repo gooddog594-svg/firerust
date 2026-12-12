@@ -17,6 +17,14 @@ pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
 // Wait for navigation before connecting to a predicted address-bar result.
 pref("browser.urlbar.speculativeConnect.enabled", false);
 
+// Avoid spare content processes and speculative page downloads.
+pref("dom.ipc.processPrelaunch.enabled", false);
+pref("network.prefetch-next", false);
+pref("network.predictor.enabled", false);
+pref("browser.search.suggest.enabled", false);
+pref("browser.ml.enable", false);
+pref("browser.ml.chat.enabled", false);
+
 // Keep first launch focused on the browser.
 pref("browser.shell.checkDefaultBrowser", false);
 pref("startup.homepage_welcome_url", "");
@@ -33,3 +41,4 @@ pref("browser.tabs.unloadOnLowMemory", true);
 pref("browser.tabs.unloadTabInContextMenu", true);
 // Under memory pressure, let Gecko consider tabs inactive for five minutes.
 pref("browser.tabs.min_inactive_duration_before_unload", 300000);
+

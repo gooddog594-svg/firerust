@@ -37,6 +37,10 @@ jobs:
           $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode -or !(Test-Path $prefs)) { throw 'Installation failed' }
           if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'FireRust.lnk'))) { throw 'Shortcut missing' }
+          foreach ($file in 'onnxruntime.dll','mozinference.dll') {
+            if (Test-Path "$app\runtime\$file") { throw "Unexpected ML library $file" }
+          }
+          if (!(Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("dom.ipc.processPrelaunch.enabled", false);')) { throw 'Missing lean profile settings' }
           $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -screenshot "{0}\test.png" about:blank' -f $PWD) -PassThru
           if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path test.png)) { throw 'Browser launch failed' }
           $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
@@ -47,4 +51,7 @@ jobs:
           Set-Location output
           $hash = (Get-FileHash FireRust-Setup-x64.exe).Hash.ToLowerInvariant()
           "$hash  FireRust-Setup-x64.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
-          gh release create v0.2.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.2.0 Preview' --notes 'Standalone Windows x64 offline installer. Includes the stock Mozilla Firefox runtime, Rust launcher, separate profile, Start and desktop shortcuts and Windows uninstaller. The browser window retains Firefox branding. This unsigned preview installs alongside earlier previews. Uninstall keeps your profile.'
+          $old = gh release view v0.2.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
+          $size = (Get-Item FireRust-Setup-x64.exe).Length
+          Write-Host "Installer bytes: previous=$old current=$size"
+          gh release create v0.3.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.3.0 Preview' --notes 'Smaller Windows x64 offline installer. Removes local ML libraries and disables spare content processes, speculative page loads and remote search suggestions by default. Local AI features are unavailable. New tabs may take longer to open. Close FireRust before upgrading. Existing profile settings take priority. Unsigned preview using the Firefox interface.'

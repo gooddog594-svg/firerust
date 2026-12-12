@@ -1,22 +1,27 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.2.0
+AppVersion=0.3.0
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputBaseFilename=FireRust-Setup-x64
 OutputDir=output
-Compression=lzma2/fast
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
 
 [Files]
 Source: "FireRust.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "core\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs ignoreversion createallsubdirs
+Source: "core\*"; DestDir: "{app}\runtime"; Excludes: "onnxruntime.dll,mozinference.dll"; Flags: recursesubdirs ignoreversion createallsubdirs
+Source: "browser-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion
 Source: "prefs.js"; DestDir: "{localappdata}\FireRust\profile"; Flags: onlyifdoesntexist uninsneveruninstall
+
+[InstallDelete]
+Type: files; Name: "{app}\runtime\onnxruntime.dll"
+Type: files; Name: "{app}\runtime\mozinference.dll"
 
 [Icons]
 Name: "{userprograms}\FireRust"; Filename: "{app}\FireRust.exe"; AppUserModelID: "FireRust.Desktop"
