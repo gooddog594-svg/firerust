@@ -69,6 +69,7 @@ jobs:
               if (!$archive.GetEntry("chrome/browser/content/browser/parent/$script")) { throw "Missing extension module $script" }
             }
           } finally { $archive.Dispose() }
+          if (!(Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("image.mem.surfacecache.size_factor", 8);')) { throw 'Profile lacks image cache settings' }
           $pageUrl = (Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
           if (!$pageUrl.EndsWith('/home/home.html')) { throw "Unexpected homepage $pageUrl" }
           Add-Type -AssemblyName System.Drawing.Common
