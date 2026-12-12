@@ -15,7 +15,7 @@ jobs:
       - name: Prepare signed Mozilla runtime and Rust launcher
         shell: pwsh
         run: |
-          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','tools/userContent.css','tools/home.html','tools/measure-tabs.py','tools/menu.css','tools/settings.css','tools/policies.json','browser-defaults.js') {
+          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','tools/userContent.css','tools/home.html','tools/measure-tabs.py','tools/build-tab-style.ps1','tools/menu.css','tools/settings.css','tools/policies.json','browser-defaults.js') {
             gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String | ForEach-Object {
               [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
             }
@@ -34,7 +34,10 @@ jobs:
             [IO.Compression.ZipFileExtensions]::ExtractToFile($logo, (Join-Path $PWD 'firefox.png'))
           } finally { $archive.Dispose() }
           $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD 'firefox.png')))
-          (Get-Content userContent.css -Raw).Replace('LOGO_DATA',$data) | Set-Content userContent.css -Encoding utf8NoBOM
+          $previous = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/userContent.css?ref=335e00f70b2c570450ed7b3e0b7352f17e221606" --jq .content | Out-String
+          $css = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($previous))
+          $css.Replace('LOGO_DATA',$data) | Set-Content baseline.css -Encoding utf8NoBOM
+          ./build-tab-style.ps1
           $config = [IO.Compression.ZipFile]::OpenRead((Resolve-Path core/browser/omni.ja).Path)
           $policy = Get-Content policies.json -Raw | ConvertFrom-Json
           $providers = $policy.policies.SearchEngines.Remove
@@ -115,6 +118,7 @@ jobs:
               import time
               time.sleep(2)
               print(driver.current_url, driver.execute_script("return [document.documentURI, getComputedStyle(document.documentElement,'::before').backgroundImage.slice(0,50)]"))
+              assert driver.execute_script("return document.scripts.length") == 0
               driver.save_screenshot("newtab.png")
               previous = set(driver.window_handles)
               with driver.context("chrome"):
@@ -210,7 +214,7 @@ jobs:
           Set-Location output
           $hash = (Get-FileHash FireRust-Setup-x64.exe).Hash.ToLowerInvariant()
           "$hash  FireRust-Setup-x64.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
-          $old = gh release view v0.15.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
+          $old = gh release view v0.16.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
           $size = (Get-Item FireRust-Setup-x64.exe).Length
           Write-Host "Installer bytes: previous=$old current=$size"
-          gh release create v0.16.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.16.0 Preview' --notes 'Gecko Windows x64 preview with earlier idle JavaScript heap compaction, default browser agent disabled, and stronger installer compression. Includes the Rust launcher and Firefox extension support. Close FireRust before upgrading. Unsigned installer.'
+          gh release create v0.17.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.17.0 Preview' --notes 'Windows x64 Gecko preview with a script-free new tab and local Firefox wordmark. Removes the dashboard from new tabs and disables unused homepage caching and speculative bookmark connections. Includes extension support. Close FireRust before upgrading. Unsigned installer.'

@@ -2,6 +2,7 @@
 import os
 import statistics
 import struct
+import tempfile
 import threading
 import time
 import zlib
@@ -10,6 +11,8 @@ from pathlib import Path
 
 import psutil
 from selenium import webdriver
+from selenium.webdriver.firefox.service import Service
+from selenium.webdriver.support.ui import WebDriverWait
 
 
 def test_image():
@@ -75,19 +78,41 @@ def sample_window(root, seconds):
     return statistics.median(memory), 100 * (cpu - before) / (time.monotonic() - start)
 
 
-def measure(url, baseline):
+def measure(url, baseline, profile):
     options = webdriver.FirefoxOptions()
     options.binary_location = str(Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust/runtime/firefox.exe")
     options.add_argument("-headless")
-    # Both temporary profiles use the same installed image cache defaults.
+    chrome = profile / "chrome"
+    chrome.mkdir()
+    style = Path("baseline.css" if baseline else "userContent.css")
+    (chrome / "userContent.css").write_bytes(style.read_bytes())
+    options.add_argument("-profile")
+    options.add_argument(str(profile))
+    options.set_preference("toolkit.legacyUserProfileCustomizations.stylesheets", True)
+    options.set_preference("browser.newtabpage.enabled", baseline)
+    options.set_preference("browser.startup.homepage.abouthome_cache.enabled", baseline)
+    options.set_preference("browser.places.speculativeConnect.enabled", baseline)
+    options.set_preference("browser.urlbar.quicksuggest.online.enabled", baseline)
     options.set_preference("image.mem.surfacecache.min_expiration_ms", 10000)
     options.set_preference("image.mem.surfacecache.size_factor", 8)
-    options.set_preference("javascript.options.compact_on_user_inactive_delay", 300000 if baseline else 15000)
-    with webdriver.Firefox(options=options) as browser:
+    options.set_preference("javascript.options.compact_on_user_inactive_delay", 15000)
+    service = Service(service_args=["--allow-system-access"])
+    with webdriver.Firefox(options=options, service=service) as browser:
         root = psutil.Process(browser.capabilities["moz:processID"])
+        tabs = [browser.current_window_handle]
+        browser.get("about:blank")
         for _ in range(8):
-            browser.switch_to.new_window("tab")
-        tabs = browser.window_handles
+            with browser.context("chrome"):
+                browser.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:newtab');")
+            opened = WebDriverWait(browser, 10).until(lambda d: set(d.window_handles) - set(tabs))
+            tabs.append(opened.pop())
+            browser.switch_to.window(tabs[-1])
+        time.sleep(3)
+        nodes = browser.execute_script("return document.querySelectorAll('*').length")
+        print(f"New tab baseline={baseline} nodes={nodes}", flush=True)
+        assert (nodes > 10) == baseline
+        memory, cpu = sample_window(root, 24)
+        print(f"Timer test baseline={baseline} phase=newtabs privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
         for phase in ("idle", "busy"):
             for index, tab in enumerate(tabs[1:]):
                 browser.switch_to.window(tab)
@@ -100,7 +125,7 @@ def measure(url, baseline):
                 browser.get(f"{url}{phase}/{index}")
             browser.switch_to.window(tabs[0])
             time.sleep(5)
-            memory, cpu = sample_window(root, 36)
+            memory, cpu = sample_window(root, 24)
             print(f"Timer test baseline={baseline} phase={phase} privateMiB={memory:.1f} corePercent={cpu:.2f}", flush=True)
         browser.switch_to.window(tabs[1])
         browser.back()
@@ -112,6 +137,7 @@ def measure(url, baseline):
 with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     for baseline in [True, False, False, True]:
-        measure(f"http://127.0.0.1:{server.server_port}/", baseline)
+        with tempfile.TemporaryDirectory() as profile:
+            measure(f"http://127.0.0.1:{server.server_port}/", baseline, Path(profile))
     server.shutdown()
 

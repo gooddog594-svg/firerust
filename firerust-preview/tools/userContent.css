@@ -1,4 +1,4 @@
-/* FireRust horizontal logo v1 */
+/* FireRust blank tab v2 */
 @-moz-document url("about:newtab"), url("chrome://browser/content/blanktab.html") {
   body { display: none !important; }
   html { background: Canvas !important; color-scheme: light dark !important; }
@@ -14,10 +14,7 @@
     color: CanvasText !important;
     position: fixed !important;
     inset: 0 !important;
-    background-image: url("data:image/png;base64,LOGO_DATA") !important;
-    background-position: left center !important;
-    background-size: min(76px, 26vw) auto !important;
-    background-repeat: no-repeat !important;
+    background: LOGO_ROWS !important;
     pointer-events: none !important;
     z-index: 2147483647 !important;
   }

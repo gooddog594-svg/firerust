@@ -39,9 +39,13 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
             prefs.push_str(&format!("\n{prefix} {value});\n"));
         }
     }
-    let old_tabs = r#"user_pref("browser.newtabpage.enabled", false);"#;
-    let new_tabs = r#"user_pref("browser.newtabpage.enabled", true);"#;
-    prefs = prefs.replace(old_tabs, new_tabs);
+    let dashboard = r#"user_pref("browser.newtabpage.enabled", true);"#;
+    let blank = r#"user_pref("browser.newtabpage.enabled", false);"#;
+    if prefs.contains(dashboard) {
+        prefs = prefs.replace(dashboard, blank);
+    } else if !prefs.contains(blank) {
+        prefs.push_str(&format!("\n{blank}\n"));
+    }
     let key = "user_pref(\"browser.startup.homepage\",";
     let setting = format!("{key} \"{url}\");");
     match prefs.lines().find(|line| line.starts_with(key)) {
