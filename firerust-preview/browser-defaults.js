@@ -1,0 +1,35 @@
+// Gecko Browser defaults.
+pref("datareporting.healthreport.uploadEnabled", false);
+pref("datareporting.policy.dataSubmissionEnabled", false);
+pref("app.shield.optoutstudies.enabled", false);
+pref("browser.newtabpage.activity-stream.showSponsored", false);
+pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+pref("browser.topsites.contile.enabled", false);
+pref("browser.urlbar.suggest.quicksuggest.sponsored", false);
+
+// Start with a blank page and avoid fetching optional dashboard content.
+pref("browser.startup.homepage", "about:blank");
+pref("browser.newtabpage.enabled", false);
+pref("browser.newtab.preload", false);
+pref("browser.newtabpage.activity-stream.showWeather", false);
+pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
+
+// Wait for navigation before connecting to a predicted address-bar result.
+pref("browser.urlbar.speculativeConnect.enabled", false);
+
+// Keep first launch focused on the browser.
+pref("browser.shell.checkDefaultBrowser", false);
+pref("startup.homepage_welcome_url", "");
+pref("startup.homepage_welcome_url.additional", "");
+
+// Defer restored background tabs, including pinned tabs, until selected.
+pref("browser.sessionstore.restore_on_demand", true);
+pref("browser.sessionstore.restore_pinned_tabs_on_demand", true);
+
+// Use Gecko tracking protection and memory pressure handling.
+pref("browser.contentblocking.category", "strict");
+pref("privacy.trackingprotection.enabled", true);
+pref("browser.tabs.unloadOnLowMemory", true);
+pref("browser.tabs.unloadTabInContextMenu", true);
+// Under memory pressure, let Gecko consider tabs inactive for five minutes.
+pref("browser.tabs.min_inactive_duration_before_unload", 300000);
