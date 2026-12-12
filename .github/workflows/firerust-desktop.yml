@@ -83,7 +83,7 @@ jobs:
               driver.switch_to.window(opened.pop())
               import time
               time.sleep(2)
-              print(driver.current_url)
+              print(driver.current_url, driver.execute_script("return [document.documentURI, getComputedStyle(document.documentElement,'::before').backgroundImage.slice(0,50)]"))
               driver.save_screenshot("newtab.png")
           '@ | python -
           if ($LASTEXITCODE) { throw 'New tab test failed' }
