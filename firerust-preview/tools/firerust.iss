@@ -1,7 +1,7 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.7.0
+AppVersion=0.8.0
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -58,7 +58,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then Exit;
-  AppendStyles('userChrome.css', 'menu.css', 'FireRust minimal menus v1');
+  AppendStyles('userChrome.css', 'menu.css', 'FireRust minimal menus v2');
   AppendStyles('userContent.css', 'settings.css', 'FireRust settings v1');
 end;
 

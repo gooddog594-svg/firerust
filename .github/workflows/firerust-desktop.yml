@@ -35,6 +35,20 @@ jobs:
           } finally { $archive.Dispose() }
           $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD 'firefox.png')))
           (Get-Content userContent.css -Raw).Replace('LOGO_DATA',$data) | Set-Content userContent.css -Encoding utf8NoBOM
+          $config = [IO.Compression.ZipFile]::OpenRead((Resolve-Path core/browser/omni.ja).Path)
+          $policy = Get-Content policies.json -Raw | ConvertFrom-Json
+          $providers = $policy.policies.SearchEngines.Remove
+          try {
+            foreach ($version in 'v2','v3') {
+              $entry = $config.GetEntry("defaults/settings/main/search-config-$version.json")
+              if (!$entry) { continue }
+              $reader = [IO.StreamReader]::new($entry.Open())
+              try { $providers += ($reader.ReadToEnd() | ConvertFrom-Json).data.base.name }
+              finally { $reader.Dispose() }
+            }
+          } finally { $config.Dispose() }
+          $policy.policies.SearchEngines.Remove = @($providers | Where-Object { $_ -and $_ -ne 'Google' } | Sort-Object -Unique)
+          $policy | ConvertTo-Json -Depth 10 | Set-Content policies.json -Encoding utf8NoBOM
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp firerust.iss
       - name: Install, render a local page and uninstall
         shell: pwsh
@@ -89,7 +103,7 @@ jobs:
                   print("Visible menu items", visible)
                   assert "appMenu-new-tab-button2" in visible
                   assert "appMenu-new-private-window-button2" in visible
-                  assert not set(visible).intersection(["appMenu-print-button2", "appMenu-translate-button",
+                  assert not set(visible).intersection(["appMenu-more-button2", "appMenu-help-button2", "appMenu-print-button2", "appMenu-translate-button",
                       "appMenu-tab-groups-button", "appMenu-new-window-button2", "appMenu-fxa-status2",
                       "appMenu-fxa-sign-in-promo", "appMenu-fxa-signed-out-row"])
                   driver.execute_script("window.PanelUI.hide();")
@@ -104,7 +118,8 @@ jobs:
               with driver.context("chrome"):
                   engines = driver.execute_async_script("""
                       const done = arguments[0];
-                      Services.search.getVisibleEngines().then(list => done(list.map(e => e.name)));
+                      const {SearchService} = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
+                      SearchService.getVisibleEngines().then(list => done(list.map(e => e.name)));
                   """)
                   print("Search engines", engines)
                   driver.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:preferences');")
@@ -148,6 +163,10 @@ jobs:
           }
           $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
           if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $prefs)) { throw 'Uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FireRust-Windows-x64
+          path: output/FireRust-Setup-x64.exe
       - name: Publish tested installer
         shell: pwsh
         run: |
@@ -157,4 +176,4 @@ jobs:
           $old = gh release view v0.2.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
           $size = (Get-Item FireRust-Setup-x64.exe).Length
           Write-Host "Installer bytes: previous=$old current=$size"
-          gh release create v0.7.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.7.0 Preview' --notes 'Windows x64 preview with Google as the sole bundled search provider. Hides account and sync, Languages, AI controls, Firefox Labs, About Firefox and More from Mozilla in Settings. Disables printing, translation and tab groups. Hides regular New Window menu entries. Close FireRust before installing. Unsigned preview.'
+          gh release create v0.8.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.8.0 Preview' --notes 'Windows x64 preview with Google as the sole bundled search provider. Hides account and sync, Languages, AI controls, Firefox Labs, About Firefox and More from Mozilla in Settings. Disables printing, translation and tab groups. Hides More Tools, Help and Report, and regular New Window menu entries. Close FireRust before installing. Unsigned preview.'
