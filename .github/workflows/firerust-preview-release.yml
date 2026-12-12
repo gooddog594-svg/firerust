@@ -1,0 +1,22 @@
+name: Publish FireRust Windows preview
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/firerust-preview-release.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          file=FireRust-Setup-x64.exe
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/firerust-preview/$file?ref=$GITHUB_SHA" > "$file"
+          echo "fca5388ccd230e8059913b978d2da8d9974bdb46b6483184aa418fb6649397fa  $file" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          gh release create v0.1.0-preview.1 "$file" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'FireRust Preview 0.1.0 for Windows x64' --notes 'Download FireRust-Setup-x64.exe under Assets and press Enter to install. This unsigned online installer downloads the signed Mozilla Firefox runtime and sets up a Rust launcher, a separate profile and 23 initial preferences. Open FireRust Preview from Start. Full installation and launch testing is pending.'
