@@ -74,3 +74,6 @@ pref("browser.urlbar.suggest.mdn", false);
 pref("browser.urlbar.suggest.temporal", false);
 pref("browser.urlbar.suggest.quickactions", false);
 pref("browser.urlbar.suggest.recentsearches", false);
+
+// Avoid periodic Windows taskbar recent/frequent site list refreshes.
+pref("browser.taskbar.lists.enabled", false);
