@@ -58,6 +58,6 @@ pref("browser.contentblocking.category", "strict");
 pref("privacy.trackingprotection.enabled", true);
 pref("browser.tabs.unloadOnLowMemory", true);
 pref("browser.tabs.unloadTabInContextMenu", true);
-// Under memory pressure, let Gecko consider tabs inactive for five minutes.
-pref("browser.tabs.min_inactive_duration_before_unload", 300000);
+// Under memory pressure, let Gecko consider tabs inactive for one minute.
+pref("browser.tabs.min_inactive_duration_before_unload", 60000);
 

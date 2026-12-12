@@ -24,6 +24,10 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     }
     let path = profile.join("prefs.js");
     let mut prefs = fs::read_to_string(&path)?;
+    prefs = prefs.replace(
+        r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 300000);"#,
+        r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 60000);"#,
+    );
     // Image cache limits are read at startup and aren't applied by Preferences policy.
     for (name, value) in [
         ("image.mem.surfacecache.min_expiration_ms", 10000),
