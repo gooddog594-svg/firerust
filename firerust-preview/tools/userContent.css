@@ -1,13 +1,22 @@
+/* FireRust horizontal logo v1 */
 @-moz-document url("about:newtab"), url("chrome://browser/content/blanktab.html") {
   body { display: none !important; }
   html { background: Canvas !important; color-scheme: light dark !important; }
   html::before {
-    content: "" !important;
+    content: "Firefox" !important;
+    display: flex !important;
+    align-items: center !important;
+    width: max-content !important;
+    height: min(76px, 26vw) !important;
+    margin: auto !important;
+    padding-left: min(90px, 31vw) !important;
+    font: bold min(40px, 14vw)/1 Arial, sans-serif !important;
+    color: CanvasText !important;
     position: fixed !important;
     inset: 0 !important;
     background-image: url("data:image/png;base64,LOGO_DATA") !important;
-    background-position: center !important;
-    background-size: min(112px, 40vmin) auto !important;
+    background-position: left center !important;
+    background-size: min(76px, 26vw) auto !important;
     background-repeat: no-repeat !important;
     pointer-events: none !important;
     z-index: 2147483647 !important;

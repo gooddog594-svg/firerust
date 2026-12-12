@@ -15,7 +15,7 @@ jobs:
       - name: Prepare signed Mozilla runtime and Rust launcher
         shell: pwsh
         run: |
-          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','tools/userContent.css','tools/home.html','tools/menu.css','tools/settings.css','tools/policies.json','browser-defaults.js') {
+          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','tools/userContent.css','tools/home.html','tools/measure-tabs.py','tools/menu.css','tools/settings.css','tools/policies.json','browser-defaults.js') {
             gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String | ForEach-Object {
               [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
             }
@@ -72,7 +72,7 @@ jobs:
           $pageUrl = (Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
           if (!$pageUrl.EndsWith('/home/home.html')) { throw "Unexpected homepage $pageUrl" }
           Add-Type -AssemblyName System.Drawing.Common
-          python -m pip install --quiet selenium
+          python -m pip install --quiet selenium psutil==6.1.1
           if ($LASTEXITCODE) { throw 'Selenium setup failed' }
           @'
           import os
@@ -150,7 +150,7 @@ jobs:
                         name => Services.prefs.getIntPref(name, -1));
                   """)
                   print("Resource settings", values)
-                  assert values == [16384, 3, 2000, 30000]
+                  assert values == [12288, 2, 4000, 30000]
                   driver.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:addons');")
               addons = WebDriverWait(driver, 10).until(lambda d: set(d.window_handles) - previous)
               driver.switch_to.window(addons.pop())
@@ -175,19 +175,24 @@ jobs:
             $image = [Drawing.Bitmap]::new($png)
             try {
               $count = 0
+              $letters = 0
+              $background = $image.GetPixel(4,4).ToArgb()
               for ($x=0; $x -lt $image.Width; $x+=4) {
                 for ($y=0; $y -lt $image.Height; $y+=4) {
                   $pixel = $image.GetPixel($x,$y)
+                  if ($x -gt $image.Width/2 -and $pixel.ToArgb() -ne $background) { $letters++ }
                   if ($pixel.GetSaturation() -gt 0.4) {
-                    if ([Math]::Abs($x-$image.Width/2) -gt 66 -or [Math]::Abs($y-$image.Height/2) -gt 65) { throw "Extra content on $url" }
+                    if (($x -ge $image.Width/2) -or [Math]::Abs($x-$image.Width/2) -gt 125 -or [Math]::Abs($y-$image.Height/2) -gt 65) { throw "Extra content on $url" }
                     $count++
                   }
                 }
               }
-              if ($count -lt 175) { throw "Missing logo on $url ($count)" }
+              if ($count -lt 125 -or $letters -lt 35) { throw "Missing logo on $url ($count)" }
               Write-Host "Logo rendered on $url"
             } finally { $image.Dispose() }
           }
+          python measure-tabs.py
+          if ($LASTEXITCODE) { throw 'Tab benchmark failed' }
           $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
           if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $prefs)) { throw 'Uninstall failed' }
       - uses: actions/upload-artifact@v4
@@ -203,4 +208,4 @@ jobs:
           $old = gh release view v0.2.0-preview.1 --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[] | select(.name=="FireRust-Setup-x64.exe") | .size'
           $size = (Get-Item FireRust-Setup-x64.exe).Length
           Write-Host "Installer bytes: previous=$old current=$size"
-          gh release create v0.9.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.9.0 Preview' --notes 'FireRust Windows x64 preview. Hides Plugins, Recommendations, Account and Backup. Keeps extensions and media playback. Desktop launcher exits after startup. Smaller memory cache, fewer retained history pages and slower background timers. Session recovery snapshots run every 30 seconds. Close FireRust before upgrading. Unsigned offline installer.'
+          gh release create v0.10.0-preview.1 FireRust-Setup-x64.exe SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title 'FireRust Desktop 0.10.0 Preview' --notes 'Windows x64 preview. Horizontal Firefox logo on Home and new tabs. Reduced memory cache and retained history pages, two isolated content processes per site and less frequent background timers. Close FireRust before upgrading. Unsigned installer.'

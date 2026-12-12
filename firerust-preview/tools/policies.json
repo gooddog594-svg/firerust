@@ -15,9 +15,10 @@
       "browser.backup.enabled": { "Value": false, "Status": "locked" },
       "extensions.getAddons.showPane": { "Value": false, "Status": "locked" },
       "extensions.htmlaboutaddons.recommendations.enabled": { "Value": false, "Status": "locked" },
-      "browser.cache.memory.capacity": { "Value": 16384, "Status": "default" },
-      "browser.sessionhistory.max_total_viewers": { "Value": 3, "Status": "default" },
-      "dom.min_background_timeout_value": { "Value": 2000, "Status": "default" },
+      "browser.cache.memory.capacity": { "Value": 12288, "Status": "default" },
+      "browser.sessionhistory.max_total_viewers": { "Value": 2, "Status": "default" },
+      "dom.ipc.processCount.webIsolated": { "Value": 2, "Status": "default" },
+      "dom.min_background_timeout_value": { "Value": 4000, "Status": "default" },
       "browser.sessionstore.interval": { "Value": 30000, "Status": "default" },
       "browser.tabs.groups.enabled": { "Value": false, "Status": "locked" },
       "browser.translations.enable": { "Value": false, "Status": "locked" }
