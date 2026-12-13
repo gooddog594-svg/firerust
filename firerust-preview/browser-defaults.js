@@ -88,3 +88,8 @@ pref("browser.urlbar.suggest.recentsearches", false);
 
 // Avoid periodic Windows taskbar recent/frequent site list refreshes.
 pref("browser.taskbar.lists.enabled", false);
+
+// Avoid optional product tours, feedback prompts and Smart Window model preloading.
+pref("browser.uitour.enabled", false);
+pref("messaging-system.askForFeedback", false);
+pref("browser.smartwindow.autoTabGrouping.preloadModels", false);
