@@ -72,3 +72,46 @@ jobs:
           assert delta({(1, 1): 10}, {(1, 1): 9}, 20) == 0
           print("Preference consistency, CPU counter tests and Python syntax passed.")
           PY
+
+  windows-benchmark:
+    needs: validate
+    runs-on: windows-2025
+    timeout-minutes: 30
+    if: github.event_name == 'push'
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch candidate benchmark and verified reference installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in 'browser-defaults.js','tools/measure-tabs.py') {
+            $encoded = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content
+            if ($LASTEXITCODE) { throw "Could not fetch $file" }
+            [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String(($encoded -join '')))
+          }
+          gh release download v0.17.0-preview.1 --repo $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe -p SHA256SUMS.txt
+          if ($LASTEXITCODE) { throw 'Reference download failed' }
+          $entry = @(Get-Content SHA256SUMS.txt | Where-Object { $_ -match '^[0-9a-fA-F]{64}\s+\*?FireRust-Setup-x64\.exe$' })
+          if ($entry.Count -ne 1) { throw 'Missing or ambiguous reference checksum' }
+          $expected = ($entry[0] -split '\s+')[0]
+          if ((Get-FileHash FireRust-Setup-x64.exe -Algorithm SHA256).Hash -ne $expected) { throw 'Reference checksum mismatch' }
+          $setup = Start-Process .\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { throw "Reference installation failed: $($setup.ExitCode)" }
+          $runtime = "$env:LOCALAPPDATA\Programs\FireRust\runtime"
+          if (!(Test-Path "$runtime\firefox.exe") -or !(Test-Path "$runtime\xul.dll")) { throw 'Missing Gecko runtime' }
+          Copy-Item "$env:LOCALAPPDATA\FireRust\profile\chrome\userContent.css" userContent.css
+          python -m pip install --quiet selenium psutil==6.1.1
+          if ($LASTEXITCODE) { throw 'Benchmark dependency installation failed' }
+      - name: Measure optional services using identical Gecko runtime and CSS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -u measure-tabs.py --compare-services 2>&1 | Tee-Object -FilePath benchmark.txt
+          if ($LASTEXITCODE) { throw 'Benchmark failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FireRust-optional-services-benchmark
+          path: benchmark.txt
+          if-no-files-found: warn
