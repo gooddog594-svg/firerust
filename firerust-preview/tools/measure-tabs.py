@@ -30,6 +30,9 @@ def test_image():
 IMAGE = test_image()
 
 SERVICE_PREFS = {
+    "browser.uitour.enabled": False,
+    "messaging-system.askForFeedback": False,
+    "browser.smartwindow.autoTabGrouping.preloadModels": False,
     "browser.pagethumbnails.capturing_disabled": True,
     "browser.urlbar.suggest.topsites": False,
     "browser.urlbar.suggest.remotetab": False,
