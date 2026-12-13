@@ -53,9 +53,12 @@ jobs:
           prefs = next(ast.literal_eval(n.value) for n in tree.body
                        if isinstance(n, ast.Assign)
                        and any(isinstance(t, ast.Name) and t.id == "SERVICE_PREFS" for t in n.targets))
-          assert len(prefs) == 18
+          assert len(prefs) == 21
           for name, value in prefs.items():
               assert defaults[name] == str(value).lower(), name
+          for name in ("browser.uitour.enabled", "messaging-system.askForFeedback", "browser.smartwindow.autoTabGrouping.preloadModels"):
+              assert name in firefox_prefs, name
+              assert defaults[name] == "false", name
           assert defaults["browser.pagethumbnails.capturing_disabled"] == "true"
           assert defaults["browser.urlbar.quicksuggest.rustEnabled"] == "false"
           assert defaults["browser.taskbar.lists.enabled"] == "false"
