@@ -132,7 +132,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         .args(arguments)
         .spawn()?;
     // Desktop shortcuts need no resident launcher. Command-line tests need the exit code.
-    if installed && arguments.is_empty() {
+    if (installed || portable) && arguments.is_empty() {
         return Ok(0);
     }
     let status = child.wait()?;
