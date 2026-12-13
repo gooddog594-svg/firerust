@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::process::{self, Command};
 
-fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> io::Result<()> {
+fn homepage_url(folder: &std::path::Path) -> String {
     use std::fmt::Write as _;
     let page = folder.join("home/home.html");
     let mut url = String::from("file:///");
@@ -22,6 +22,11 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
             write!(url, "%{byte:02X}").unwrap();
         }
     }
+    url
+}
+
+fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> io::Result<()> {
+    let url = homepage_url(folder);
     let path = profile.join("prefs.js");
     let mut prefs = fs::read_to_string(&path)?;
     prefs = prefs.replace(
@@ -49,7 +54,10 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     let key = "user_pref(\"browser.startup.homepage\",";
     let setting = format!("{key} \"{url}\");");
     match prefs.lines().find(|line| line.starts_with(key)) {
-        Some(line) if line == format!("{key} \"about:blank\");") => {
+        Some(line) if line == format!("{key} \"about:blank\");")
+            || (profile == folder.join("profile") &&
+                fs::read_to_string(profile.join("firerust-home.txt")).is_ok_and(|old|
+                    line == format!("{key} \"{}\");", homepage_url(std::path::Path::new(&old))))) => {
             prefs = prefs.replacen(line, &setting, 1);
         }
         Some(_) => {}
@@ -68,7 +76,9 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
     let installed = launcher
         .file_name()
         .is_some_and(|name| name.eq_ignore_ascii_case("FireRust.exe"));
-    let runtime = if installed {
+    let portable = launcher.file_name().is_some_and(|name|
+        name.eq_ignore_ascii_case("FireRust-Portable.exe"));
+    let runtime = if installed || portable {
         folder.join("runtime")
     } else {
         folder.to_owned()
@@ -99,6 +109,17 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
             ),
         )
     })?;
+    if portable {
+        // Track the bundled page when the extracted directory moves.
+        // Do not reset a custom homepage or rewrite prefs on every launch.
+        let marker = profile.join("firerust-home.txt");
+        let location = folder.to_string_lossy();
+        let previous = fs::read_to_string(&marker).unwrap_or_default();
+        if previous != location {
+            initialize_homepage(folder, &profile)?;
+            fs::write(marker, location.as_bytes())?;
+        }
+    }
     if installed && arguments.len() == 1 && arguments[0] == "--initialize-homepage" {
         return initialize_homepage(folder, &profile).map(|()| 0);
     }
