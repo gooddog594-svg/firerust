@@ -1,0 +1,27 @@
+name: Resolve FireRust Windows build
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/windows-paired.yml']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: windows-2025
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list -R $env:GITHUB_REPOSITORY --limit 4
+          $v = (Invoke-RestMethod https://product-details.mozilla.org/1.0/firefox_versions.json).LATEST_FIREFOX_VERSION
+          $base = "https://archive.mozilla.org/pub/firefox/releases/$v"
+          $file = "win64/en-GB/Firefox Setup $v.exe"
+          Write-Host "Version $v"
+          curl.exe -fsSL --retry 3 "$base/SHA256SUMS" -o sums
+          Select-String -Path sums -SimpleMatch $file
+          curl.exe -fsSL --retry 3 ("$base/$file".Replace(' ','%20')) -o setup.exe
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          $sig = Get-AuthenticodeSignature .\setup.exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Mozilla Corporation') { throw 'Signature failed' }
+          Write-Host "Signed SHA256 $((Get-FileHash setup.exe).Hash)"
