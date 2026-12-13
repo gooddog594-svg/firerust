@@ -1,27 +1,293 @@
-name: Resolve FireRust Windows build
+name: FireRust paired Windows x64 release
 on:
   push:
     branches: [windows-preview]
     paths: ['.github/workflows/windows-paired.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
-  resolve:
+  desktop:
     runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Prepare signed Mozilla runtime and Rust launcher
+        shell: pwsh
         run: |
-          gh release list -R $env:GITHUB_REPOSITORY --limit 4
-          $v = (Invoke-RestMethod https://product-details.mozilla.org/1.0/firefox_versions.json).LATEST_FIREFOX_VERSION
-          $base = "https://archive.mozilla.org/pub/firefox/releases/$v"
-          $file = "win64/en-GB/Firefox Setup $v.exe"
-          Write-Host "Version $v"
-          curl.exe -fsSL --retry 3 "$base/SHA256SUMS" -o sums
-          Select-String -Path sums -SimpleMatch $file
-          curl.exe -fsSL --retry 3 ("$base/$file".Replace(' ','%20')) -o setup.exe
-          if ($LASTEXITCODE) { throw 'Download failed' }
-          $sig = Get-AuthenticodeSignature .\setup.exe
-          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Mozilla Corporation') { throw 'Signature failed' }
-          Write-Host "Signed SHA256 $((Get-FileHash setup.exe).Hash)"
+          foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','tools/userContent.css','tools/home.html','tools/measure-tabs.py','tools/build-tab-style.ps1','tools/menu.css','tools/settings.css','tools/policies.json','browser-defaults.js') {
+            gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String | ForEach-Object {
+              [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
+            }
+          }
+          rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
+          if ($LASTEXITCODE) { throw 'Rust compilation failed' }
+          (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
+          curl.exe -fsSL --retry 3 'https://archive.mozilla.org/pub/firefox/releases/162.0/win64/en-GB/Firefox%20Setup%20162.0.exe' -o MozillaSetup.exe
+          if ($LASTEXITCODE -or (Get-FileHash MozillaSetup.exe).Hash -ne '5abd50aa648a9e6499cb190a414ebe220b40e058140072709104e2b3f2e06702') { throw 'Pinned Mozilla download mismatch' }
+          $sig = Get-AuthenticodeSignature .\MozillaSetup.exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Mozilla Corporation') { throw 'Mozilla signature check failed' }
+          7z x MozillaSetup.exe 'core/*' -y | Out-Null
+          if ($LASTEXITCODE -or !(Test-Path core/browser/omni.ja)) { throw 'Extraction failed' }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path core/browser/omni.ja).Path)
+          try {
+            $logo = $archive.GetEntry('chrome/browser/content/branding/icon128.png')
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($logo, (Join-Path $PWD 'firefox.png'))
+          } finally { $archive.Dispose() }
+          $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD 'firefox.png')))
+          ./build-tab-style.ps1
+          $before = (Get-Item previous-tab.css).Length
+          $after = (Get-Item userContent.css).Length
+          Write-Host "Tab CSS bytes before=$before after=$after"
+          if ($after -ge $before) { throw 'Tab style did not shrink' }
+          $config = [IO.Compression.ZipFile]::OpenRead((Resolve-Path core/browser/omni.ja).Path)
+          $policy = Get-Content policies.json -Raw | ConvertFrom-Json
+          $providers = $policy.policies.SearchEngines.Remove
+          try {
+            foreach ($version in 'v2','v3') {
+              $entry = $config.GetEntry("defaults/settings/main/search-config-$version.json")
+              if (!$entry) { continue }
+              $reader = [IO.StreamReader]::new($entry.Open())
+              try { $providers += ($reader.ReadToEnd() | ConvertFrom-Json).data.base.name }
+              finally { $reader.Dispose() }
+            }
+          } finally { $config.Dispose() }
+          $policy.policies.SearchEngines.Remove = @($providers | Where-Object { $_ -and $_ -ne 'Google' } | Sort-Object -Unique)
+          $policy | ConvertTo-Json -Depth 10 | Set-Content policies.json -Encoding utf8NoBOM
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp firerust.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+      - name: Package clean portable profile and hash both payloads
+        shell: pwsh
+        run: |
+          $root = "$PWD\FireRust"
+          New-Item -ItemType Directory "$root\profile\chrome","$root\home" | Out-Null
+          Copy-Item core "$root\runtime" -Recurse
+          foreach ($lib in 'onnxruntime.dll','mozinference.dll') {
+            if (Test-Path "$root\runtime\$lib") { Remove-Item -LiteralPath "$root\runtime\$lib" }
+          }
+          New-Item -ItemType Directory "$root\runtime\distribution","$root\runtime\defaults\pref" -Force | Out-Null
+          Copy-Item policies.json "$root\runtime\distribution"
+          Copy-Item browser-defaults.js "$root\runtime\defaults\pref\firerust.js"
+          Copy-Item FireRust.exe "$root\FireRust-Portable.exe"
+          Copy-Item home.html,firefox.png "$root\home"
+          Copy-Item prefs.js "$root\profile"
+          Get-Content userChrome.css,menu.css | Set-Content "$root\profile\chrome\userChrome.css" -Encoding utf8NoBOM
+          Get-Content userContent.css,settings.css | Set-Content "$root\profile\chrome\userContent.css" -Encoding utf8NoBOM
+          7z a -tzip -mx=5 output/FireRust-Portable-x64.zip FireRust | Out-Null
+          if ($LASTEXITCODE) { throw 'ZIP build failed' }
+          $files = 'FireRust-Setup-x64.exe','FireRust-Portable-x64.zip'
+          $files | ForEach-Object { (Get-FileHash "output\$_").Hash.ToLowerInvariant() + '  ' + $_ } | Set-Content output/SHA256SUMS.txt -Encoding ascii
+          Get-Content output/SHA256SUMS.txt
+          Expand-Archive output/FireRust-Portable-x64.zip -DestinationPath 'Extracted package'
+      - name: Install, render a local page and uninstall
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
+          $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($setup.ExitCode -or !(Test-Path $prefs)) { throw 'Installation failed' }
+          if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'FireRust.lnk'))) { throw 'Shortcut missing' }
+          foreach ($file in 'onnxruntime.dll','mozinference.dll') {
+            if (Test-Path "$app\runtime\$file") { throw "Unexpected ML library $file" }
+          }
+          if (!(Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("dom.ipc.processPrelaunch.enabled", false);')) { throw 'Missing lean profile settings' }
+          if (!(Test-Path "$env:LOCALAPPDATA\FireRust\profile\chrome\userChrome.css")) { throw 'Missing minimal toolbar stylesheet' }
+          $archive = [IO.Compression.ZipFile]::OpenRead("$app\runtime\browser\omni.ja")
+          try {
+            foreach ($script in 'ext-browser.js','ext-tabs.js') {
+              if (!$archive.GetEntry("chrome/browser/content/browser/parent/$script")) { throw "Missing extension module $script" }
+            }
+          } finally { $archive.Dispose() }
+          if (!(Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("image.mem.surfacecache.size_factor", 8);')) { throw 'Profile lacks image cache settings' }
+          if (!(Test-Path "$app\runtime\xul.dll") -or (Test-Path "$app\runtime\WebKit2.dll")) { throw 'Unexpected runtime' }
+          $pageUrl = (Select-String -LiteralPath $prefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
+          if (!$pageUrl.EndsWith('/home/home.html')) { throw "Unexpected homepage $pageUrl" }
+          Add-Type -AssemblyName System.Drawing.Common
+          python -m pip install --quiet selenium psutil==6.1.1
+          if ($LASTEXITCODE) { throw 'Selenium setup failed' }
+          @'
+          import os
+          from pathlib import Path
+          from selenium import webdriver
+          from selenium.webdriver.support.ui import WebDriverWait
+
+          options = webdriver.FirefoxOptions()
+          root = Path(os.environ["LOCALAPPDATA"])
+          options.binary_location = str(root / "Programs/FireRust/runtime/firefox.exe")
+          options.add_argument("-headless")
+          from selenium.webdriver.firefox.service import Service
+          service = Service(service_args=["--allow-system-access"])
+          options.add_argument("-profile")
+          options.add_argument(str(root / "FireRust/profile"))
+          with webdriver.Firefox(options=options, service=service) as driver:
+              driver.set_window_size(900, 800)
+              original = set(driver.window_handles)
+              with driver.context("chrome"):
+                  driver.execute_script("window.PanelUI.show();")
+                  WebDriverWait(driver, 10).until(lambda d: d.execute_script(
+                      "return document.getElementById('appMenu-popup').state === 'open'"))
+                  visible = driver.execute_script("""
+                      return [...document.querySelectorAll('#appMenu-mainView [id]')]
+                        .filter(el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
+                        .map(el => el.id);
+                  """)
+                  print("Visible menu items", visible)
+                  assert "appMenu-new-tab-button2" in visible
+                  assert "appMenu-new-private-window-button2" in visible
+                  assert not set(visible).intersection(["appMenu-more-button2", "appMenu-help-button2", "appMenu-print-button2", "appMenu-translate-button",
+                      "appMenu-tab-groups-button", "appMenu-new-window-button2", "appMenu-fxa-status2",
+                      "appMenu-fxa-sign-in-promo", "appMenu-fxa-signed-out-row"])
+                  driver.execute_script("window.PanelUI.hide();")
+                  driver.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:newtab');")
+              opened = WebDriverWait(driver, 10).until(lambda d: set(d.window_handles) - original)
+              driver.switch_to.window(opened.pop())
+              import time
+              time.sleep(2)
+              print(driver.current_url, driver.execute_script("return [document.documentURI, getComputedStyle(document.documentElement,'::before').backgroundImage.slice(0,50)]"))
+              assert driver.execute_script("return document.scripts.length") == 0
+              driver.save_screenshot("newtab.png")
+              previous = set(driver.window_handles)
+              with driver.context("chrome"):
+                  engines = driver.execute_async_script("""
+                      const done = arguments[0];
+                      const {SearchService} = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
+                      SearchService.getVisibleEngines().then(list => done(list.map(e => e.name)));
+                  """)
+                  print("Search engines", engines)
+                  driver.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:preferences');")
+              settings = WebDriverWait(driver, 10).until(lambda d: set(d.window_handles) - previous)
+              driver.switch_to.window(settings.pop())
+              time.sleep(2)
+              categories = driver.execute_script("""
+                  return [...document.querySelectorAll('[id^="category-"]')].filter(el =>
+                    el.getClientRects().length && getComputedStyle(el).visibility === 'visible').map(el => el.id);
+              """)
+              print("Settings", categories)
+              assert "category-search" in categories
+              assert not set(categories).intersection(["category-sync", "category-languages", "category-ai-features",
+                  "category-experimental", "category-about-firefox", "category-more-from-mozilla"])
+              assert engines == ["Google"]
+              print("Visible settings text", driver.execute_script("return document.body?.innerText?.slice(0,600)"))
+              cards = driver.execute_script("""
+                  return [...document.querySelectorAll('setting-group, [groupid], backup-settings')]
+                    .filter(el => el.getClientRects().length).map(el => [el.id, el.getAttribute('groupid')]);
+              """)
+              print("Visible groups", cards)
+              assert not any(key in ["accountDisabled","account","backup","sync"] for _, key in cards)
+              previous = set(driver.window_handles)
+              with driver.context("chrome"):
+                  values = driver.execute_script("""
+                      return ["browser.cache.memory.capacity","browser.sessionhistory.max_total_viewers",
+                        "dom.min_background_timeout_value","browser.sessionstore.interval","dom.ipc.processCount.webIsolated",
+                        "dom.timeout.throttling_delay","dom.timeout.background_budget_regeneration_rate",
+                        "image.mem.surfacecache.min_expiration_ms","image.mem.surfacecache.size_factor",
+                        "dom.timeout.background_throttling_max_budget","javascript.options.compact_on_user_inactive_delay"].map(
+                        name => Services.prefs.getIntPref(name, -1));
+                  """)
+                  print("Resource settings", values)
+                  assert values == [4096, 0, 10000, 30000, 1, 5000, 750, 10000, 8, 10, 15000]
+                  driver.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:addons');")
+              addons = WebDriverWait(driver, 10).until(lambda d: set(d.window_handles) - previous)
+              driver.switch_to.window(addons.pop())
+              time.sleep(2)
+              buttons = driver.execute_script("""
+                  return [...document.querySelectorAll('moz-page-nav-button')].filter(el =>
+                    el.getClientRects().length).map(el => el.id);
+              """)
+              print("Add-ons categories", buttons)
+              assert "category-extension" in buttons and "category-plugin" not in buttons
+              assert "category-discover" not in buttons
+          '@ | python -
+          if ($LASTEXITCODE) { throw 'New tab test failed' }
+          foreach ($url in $pageUrl,'about:newtab') {
+            $png = Join-Path $PWD ("test-" + [guid]::NewGuid() + ".png")
+            if ($url -eq 'about:newtab') {
+              $png = Join-Path $PWD 'newtab.png'
+            } else {
+              $test = Start-Process "$app\FireRust.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $png,$url) -PassThru
+              if (!$test.WaitForExit(90000) -or $test.ExitCode -or !(Test-Path $png)) { throw "Browser launch failed for $url" }
+            }
+            $image = [Drawing.Bitmap]::new($png)
+            try {
+              $count = 0
+              $letters = 0
+              $background = $image.GetPixel(4,4).ToArgb()
+              for ($x=0; $x -lt $image.Width; $x+=4) {
+                for ($y=0; $y -lt $image.Height; $y+=4) {
+                  $pixel = $image.GetPixel($x,$y)
+                  if ($x -gt $image.Width/2 -and $pixel.ToArgb() -ne $background) { $letters++ }
+                  if ($pixel.GetSaturation() -gt 0.4) {
+                    if (($x -ge $image.Width/2) -or [Math]::Abs($x-$image.Width/2) -gt 125 -or [Math]::Abs($y-$image.Height/2) -gt 65) { throw "Extra content on $url" }
+                    $count++
+                  }
+                }
+              }
+              if ($count -lt 125 -or $letters -lt 35) { throw "Missing logo on $url ($count)" }
+              Write-Host "Logo rendered on $url"
+            } finally { $image.Dispose() }
+          }
+      - name: Verify x64 Gecko and SpiderMonkey through both launchers
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing.Common
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $portable = "$PWD\Extracted package\FireRust"
+          $installedPrefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
+          $prior = (Get-FileHash $installedPrefs).Hash
+          @'
+          <!doctype html><style>
+          body { margin:0; background:#802020 }
+          #test { display:grid; grid-template-columns: 160px 1fr; height:200px }
+          #test.ok > i:first-child { background:rgb(12,180,74) }
+          #test.ok > i:last-child { background:rgb(25,67,214) }
+          </style><div id="test"><i></i><i></i></div><script>
+          const el = document.getElementById("test");
+          if ([1,2,3].reduce((a,b)=>a+b,0)===6 && el.firstChild.offsetWidth===160) el.classList.add("ok");
+          </script>
+          '@ | Set-Content render.html
+          $url = ([uri](Resolve-Path render.html).Path).AbsoluteUri
+          foreach ($exe in "$app\FireRust.exe","$portable\FireRust-Portable.exe") {
+            $root = Split-Path $exe
+            foreach ($name in 'firefox.exe','xul.dll') {
+              $bin = "$root\runtime\$name"
+              if ((Get-FileHash $bin).Hash -ne (Get-FileHash "core\$name").Hash) { throw "Runtime mismatch $name" }
+              $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($bin))
+              try {
+                $reader.BaseStream.Position = 60
+                $reader.BaseStream.Position = $reader.ReadInt32()
+                if ($reader.ReadUInt32() -ne 17744 -or $reader.ReadUInt16() -ne 34404) { throw "Expected AMD64 $name" }
+              } finally { $reader.Dispose() }
+            }
+            $shot = "$PWD\$(Split-Path $exe -Leaf).png"
+            $test = Start-Process $exe -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
+            if (!$test.WaitForExit(90000) -or $test.ExitCode) { throw "Launch failed $exe" }
+            $bitmap = [Drawing.Bitmap]::new($shot)
+            try {
+              foreach ($sample in @('80,80,12,180,74','320,80,25,67,214','80,350,128,32,32')) {
+                $x,$y,$r,$g,$b = [int[]]($sample.Split(','))
+                $p = $bitmap.GetPixel($x,$y)
+                if ([math]::Abs($p.R-$r) -gt 3 -or [math]::Abs($p.G-$g) -gt 3 -or [math]::Abs($p.B-$b) -gt 3) { throw "Bad pixel $p for $sample" }
+              }
+              Write-Host "PASS AMD64 JS CSS $exe"
+            } finally { $bitmap.Dispose() }
+            if ($root -eq $app) { $prior = (Get-FileHash $installedPrefs).Hash }
+          }
+          if ((Get-FileHash $installedPrefs).Hash -ne $prior) { throw 'Portable modified installed profile' }
+          if (!(Test-Path "$portable\profile\places.sqlite")) { throw 'Portable profile not used' }
+          $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $installedPrefs)) { throw 'Uninstall failed' }
+      - name: Verify checksums and stage tested assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd output
+          tr -d '\r' < SHA256SUMS.txt | sha256sum -c -
+          tag=v0.18.1-preview.1
+          gh release create "$tag" FireRust-Setup-x64.exe FireRust-Portable-x64.zip SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title 'FireRust 0.18.1 Windows x64 Preview' --notes 'Pinned Mozilla Firefox 162.0 (Gecko and SpiderMonkey). Unsigned FireRust packages. Close FireRust before installation. For portable use, extract the whole ZIP into a new writable folder and run FireRust-Portable.exe. The profile stays inside that folder. Keep it private. SHA256SUMS.txt covers both packages.'
+          mkdir downloaded
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -D downloaded
+          cmp SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          cd downloaded
+          tr -d '\r' < SHA256SUMS.txt | sha256sum -c -
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
