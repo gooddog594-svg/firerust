@@ -56,12 +56,13 @@ class Page(BaseHTTPRequestHandler):
 
 
 def sample(root):
-    memory = cpu = 0
+    memory = 0
+    cpu = {}
     for process in [root, *root.children(recursive=True)]:
         try:
             memory += process.memory_info().private
             times = process.cpu_times()
-            cpu += times.user + times.system
+            cpu[process.pid, process.create_time()] = times.user + times.system
         except psutil.NoSuchProcess:
             continue
     return memory / 1048576, cpu
@@ -70,12 +71,17 @@ def sample(root):
 def sample_window(root, seconds):
     start = time.monotonic()
     _, before = sample(root)
+    used = 0.0
     memory = []
     for _ in range(seconds // 2):
         time.sleep(2)
         private, cpu = sample(root)
+        # Exiting processes must not subtract their lifetime CPU from the sample.
+        # Work between a process's last observation and exit remains unobserved.
+        used += sum(max(0.0, value - before.get(key, 0.0)) for key, value in cpu.items())
+        before = cpu
         memory.append(private)
-    return statistics.median(memory), 100 * (cpu - before) / (time.monotonic() - start)
+    return statistics.median(memory), 100 * used / (time.monotonic() - start)
 
 
 def measure(url, baseline, profile):
