@@ -138,6 +138,27 @@ jobs:
             Write-Host "Verified $line"
           }
           Expand-Archive output/FireRust-Portable-x64.zip -DestinationPath 'Extracted package'
+      - name: Verify embedded defaults in downloaded portable launcher
+        shell: pwsh
+        run: |
+          $root = Join-Path $PWD 'Recovery test'
+          Copy-Item 'Extracted package/FireRust' $root -Recurse
+          $prefs = Join-Path $root 'profile/prefs.js'
+          $marker = Join-Path $root 'profile/firerust-home.txt'
+          foreach ($mode in 'clean','missing','missing','clean') {
+            if (Test-Path $marker) { Remove-Item $marker }
+            if ($mode -eq 'clean') {
+              Copy-Item 'Extracted package/FireRust/profile/prefs.js' $prefs -Force
+            } else {
+              Remove-Item $prefs
+            }
+            $p = Start-Process "$root/FireRust-Portable.exe" -ArgumentList '-headless -version' -PassThru
+            if (!$p.WaitForExit(30000) -or $p.ExitCode -or !(Test-Path $marker)) { throw 'Portable init failed' }
+            $digest = (Get-FileHash $prefs).Hash
+            if (!$expected) { $expected = $digest }
+            if ($digest -ne $expected) { throw 'Embedded defaults differ from clean profile' }
+            Write-Host "PASS $mode $digest"
+          }
       - name: Install, render a local page and uninstall
         shell: pwsh
         run: |
@@ -333,8 +354,8 @@ jobs:
           }
           if ((Get-FileHash $installedPrefs).Hash -ne $prior) { throw 'Portable modified installed profile' }
           if (!(Test-Path "$portable\profile\places.sqlite")) { throw 'Portable profile not used' }
-          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
-          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '6c2fdc586e125a399f942d9e13062b169e56eb7f548d3bd7914672779ff01afd') { throw 'Baseline mismatch' }
+          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
+          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '471810e40adb26095e365f742ed9bc66d75a5540597674f6a19186aa838b278a') { throw 'Baseline mismatch' }
           $runtimeHash = (Get-FileHash "$app\runtime\xul.dll").Hash
           $original = Get-Content $installedPrefs -Raw
           foreach ($case in 'stock','blank','custom') {
