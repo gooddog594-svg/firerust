@@ -1,0 +1,52 @@
+name: FireRust portable idle
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/portable-idle.yml']
+permissions:
+  contents: read
+jobs:
+  move:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: pwsh
+        run: |
+          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '883cacbbab3ec0e33e150e0d30804a0a7e758ff12930b1ef3b61d79982775ba4') { throw 'Baseline mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          rustc --edition=2021 -D warnings -O launcher.rs -o candidate.exe
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          Expand-Archive FireRust-Portable-x64.zip source
+          $env:MOZ_HEADLESS = '1'
+          $i = 0
+          foreach ($variant in 'baseline','candidate','candidate','baseline') {
+            $i++
+            $dir = "$PWD\run$i"
+            Copy-Item source\FireRust $dir -Recurse
+            $exe = "$dir\FireRust-Portable.exe"
+            if ($variant -eq 'candidate') { Copy-Item candidate.exe $exe }
+            $p = Start-Process $exe -WindowStyle Hidden -PassThru
+            Start-Sleep -Seconds 12
+            $samples = foreach ($n in 1..5) {
+              $gecko = @(Get-Process -Name firefox -ErrorAction SilentlyContinue | Where-Object Path -eq "$dir\runtime\firefox.exe")
+              if ($gecko.Count -lt 2) { throw 'Gecko did not stay up' }
+              $launcher = if ($p.HasExited) { 0 } else { $p.Refresh(); $p.PrivateMemorySize64 }
+              if (($variant -eq 'candidate') -ne $p.HasExited) { throw 'Unexpected launcher state' }
+              $bytes = ($gecko | Measure-Object PrivateMemorySize64 -Sum).Sum + $launcher
+              [Math]::Round($bytes/1MB,2)
+              Start-Sleep -Seconds 2
+            }
+            $median = ($samples | Sort-Object)[2]
+            Write-Host "RESULT $variant privateMiB=$median firefox=$($gecko.Count) launcherBytes=$launcher"
+            $gecko | Stop-Process -ErrorAction SilentlyContinue
+            if (!$p.WaitForExit(10000)) { throw 'Launcher leaked' }
+          }
+          '<body>probe</body>' | Set-Content probe.html
+          $url = ([uri](Resolve-Path probe.html).Path).AbsoluteUri
+          $shot = "$PWD\probe.png"
+          $p = Start-Process "$PWD\run3\FireRust-Portable.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
+          if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw 'CLI failed' }
