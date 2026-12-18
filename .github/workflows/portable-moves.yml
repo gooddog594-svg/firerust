@@ -26,9 +26,9 @@ jobs:
             Expand-Archive FireRust-Portable-x64.zip $variant
             $dir = "$PWD\$variant\FireRust"
             if ($variant -eq 'candidate') { Copy-Item candidate.exe "$dir/FireRust-Portable.exe" }
-            foreach ($stage in 'first','relocated','custom') {
-              if ($stage -ne 'first') {
-                if ($stage -eq 'custom') {
+            foreach ($stage in 'first','relocated','custom','missing','reopen') {
+              if ($stage -notin 'first','reopen') {
+                if ($stage -in 'custom','missing','reopen') {
                   $settings = Get-Content "$dir/profile/prefs.js" -Raw
                   $settings = $settings -replace '(?m)^user_pref\("browser.startup.homepage",.*$', 'user_pref("browser.startup.homepage", "about:blank");'
                   $settings | Set-Content "$dir/profile/prefs.js" -Encoding utf8NoBOM
@@ -36,12 +36,18 @@ jobs:
                 Copy-Item -LiteralPath $dir -Destination "$PWD\$variant\$stage folder" -Recurse
                 $dir = "$PWD\$variant\$stage folder"
               }
+              $marker = "$dir\profile\firerust-home.txt"
+              if ($stage -eq 'missing') {
+                if (!(Test-Path "$dir\profile\places.sqlite")) { throw 'Test profile was not used' }
+                Remove-Item -LiteralPath $marker
+              }
               $shot = "$PWD\$variant-$stage.png"
               $p = Start-Process "$dir/FireRust-Portable.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
               if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw "Launch failed $variant $stage exit=$($p.ExitCode) shot=$(Test-Path $shot)" }
+              if (!(Test-Path $marker)) { throw 'Missing location after launch' }
               $pageUrl = (Select-String -Path "$dir/profile/prefs.js" -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
               Write-Host "RESULT $variant $stage $pageUrl"
-              if ($stage -eq 'custom') {
+              if ($stage -in 'custom','missing','reopen') {
                 if ($variant -eq 'candidate' -and $pageUrl -ne 'about:blank') { throw 'User choice lost' }
               } elseif ($pageUrl -ne ([uri](Resolve-Path "$dir/home/home.html").Path).AbsoluteUri) { throw 'Stale path' }
             }
