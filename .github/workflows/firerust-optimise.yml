@@ -6,7 +6,9 @@ on:
 permissions:
   contents: read
   actions: read
-concurrency: firerust-windows-optimise
+concurrency:
+  group: firerust-windows-optimise
+  cancel-in-progress: true
 jobs:
   desktop:
     runs-on: windows-2025
@@ -14,19 +16,41 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /firerust-preview/tools/portable-launcher.rs
+            /firerust-preview/tools/firerust.iss
+            /firerust-preview/tools/userChrome.css
+            /firerust-preview/tools/userContent.css
+            /firerust-preview/tools/home.html
+            /firerust-preview/tools/measure-tabs.py
+            /firerust-preview/tools/build-tab-style.ps1
+            /firerust-preview/tools/menu.css
+            /firerust-preview/tools/settings.css
+            /firerust-preview/tools/policies.json
+            /firerust-preview/browser-defaults.js
+      - uses: actions/cache@v4
+        with:
+          path: MozillaSetup.exe
+          key: mozilla-win64-5abd50aa648a9e6499cb190a414ebe220b40e058140072709104e2b3f2e06702
       - name: Prepare signed Mozilla runtime and Rust launcher
         shell: pwsh
         run: |
           foreach ($file in 'tools/portable-launcher.rs','tools/firerust.iss','tools/userChrome.css','tools/userContent.css','tools/home.html','tools/measure-tabs.py','tools/build-tab-style.ps1','tools/menu.css','tools/settings.css','tools/policies.json','browser-defaults.js') {
-            gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/${file}?ref=$env:GITHUB_SHA" --jq .content | Out-String | ForEach-Object {
-              [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
-            }
+            Copy-Item -LiteralPath "source/firerust-preview/$file" -Destination .
           }
           (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Rust compilation failed' }
-          curl.exe -fsSL --retry 3 'https://archive.mozilla.org/pub/firefox/releases/162.0/win64/en-GB/Firefox%20Setup%20162.0.exe' -o MozillaSetup.exe
-          if ($LASTEXITCODE -or (Get-FileHash MozillaSetup.exe).Hash -ne '5abd50aa648a9e6499cb190a414ebe220b40e058140072709104e2b3f2e06702') { throw 'Pinned Mozilla download mismatch' }
+          if (!(Test-Path -LiteralPath MozillaSetup.exe)) {
+            curl.exe -fsSL --retry 3 'https://archive.mozilla.org/pub/firefox/releases/162.0/win64/en-GB/Firefox%20Setup%20162.0.exe' -o MozillaSetup.exe
+            if ($LASTEXITCODE) { throw 'Mozilla download failed' }
+          }
+          if ((Get-FileHash MozillaSetup.exe).Hash -ne '5abd50aa648a9e6499cb190a414ebe220b40e058140072709104e2b3f2e06702') { throw 'Pinned Mozilla download mismatch' }
           $sig = Get-AuthenticodeSignature .\MozillaSetup.exe
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Mozilla Corporation') { throw 'Mozilla signature check failed' }
           7z x MozillaSetup.exe 'core/*' -y | Out-Null
