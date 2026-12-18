@@ -1,0 +1,46 @@
+name: FireRust portable moves
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/portable-moves.yml']
+permissions:
+  contents: read
+jobs:
+  move:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: pwsh
+        run: |
+          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '883cacbbab3ec0e33e150e0d30804a0a7e758ff12930b1ef3b61d79982775ba4') { throw 'Baseline mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          rustc --edition=2021 -D warnings -O launcher.rs -o candidate.exe
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          foreach ($variant in 'baseline','candidate') {
+            Expand-Archive FireRust-Portable-x64.zip $variant
+            $dir = "$PWD/$variant/FireRust"
+            if ($variant -eq 'candidate') { Copy-Item candidate.exe "$dir/FireRust-Portable.exe" }
+            foreach ($stage in 'first','relocated','custom') {
+              if ($stage -ne 'first') {
+                if ($stage -eq 'custom') {
+                  $settings = Get-Content "$dir/profile/prefs.js" -Raw
+                  $settings = $settings -replace '(?m)^user_pref\("browser.startup.homepage",.*$', 'user_pref("browser.startup.homepage", "about:blank");'
+                  $settings | Set-Content "$dir/profile/prefs.js" -Encoding utf8NoBOM
+                }
+                Rename-Item -LiteralPath $dir -NewName "$stage folder"
+                $dir = "$PWD/$variant/$stage folder"
+              }
+              $shot = "$PWD/$variant-$stage.png"
+              $p = Start-Process "$dir/FireRust-Portable.exe" -ArgumentList ('-headless -screenshot "{0}" -url about:blank' -f $shot) -PassThru -WindowStyle Hidden
+              if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw 'Launch failed' }
+              $home = (Select-String -Path "$dir/profile/prefs.js" -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
+              Write-Host "RESULT $variant $stage $home"
+              if ($stage -eq 'custom') {
+                if ($variant -eq 'candidate' -and $home -ne 'about:blank') { throw 'User choice lost' }
+              } elseif ($home -ne ([uri](Resolve-Path "$dir/home/home.html").Path).AbsoluteUri) { throw 'Stale path' }
+            }
+          }
