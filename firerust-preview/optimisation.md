@@ -43,3 +43,9 @@ Next, repeat with higher resolution and more trials before adopting compact flag
 [72 warm launches](https://github.com/gooddog594-svg/firerust/actions/runs/50240700250) used Windows process start and screenshot creation timestamps with JS/CSS pixel checks. Median stock, control and compact times were 425.6, 427.5 and 429.7 ms. Compact lost 16 of 24 matched comparisons to control. Rejected the 22 KiB tradeoff. [Restored package checks](https://github.com/gooddog594-svg/firerust/actions/runs/50240984986) passed. This measures headless output, not interactive readiness.
 
 Next, test missing portable marker recovery with an existing profile and an explicit blank homepage. Distinguish an existing profile from a fresh extraction without modifying user choices.
+
+## 18 December 2026, 07:32 London
+
+[Ten Windows launches](https://github.com/gooddog594-svg/firerust/actions/runs/50248797423) used the verified v0.18.1 portable runtime. A missing marker now triggers first-run setup only if neither places.sqlite nor compatibility.ini exists. Both versions located the logo page on fresh extraction and relocation. Stock reset about:blank after marker loss. The candidate preserved it, recreated the marker and kept the choice on reopen. Without the marker, a previously bundled URL cannot reliably be distinguished from a custom local URL.
+
+Next, check whether the installer preserves existing homepage choices on upgrade, including about:blank. Keep fresh installs on the logo page.
