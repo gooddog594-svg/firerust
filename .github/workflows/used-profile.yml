@@ -1,0 +1,47 @@
+name: Used portable profile comparison
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/used-profile.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: firerust-windows-optimise
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50296598712 -R $env:GITHUB_REPOSITORY -n windows-x64 -D candidate
+          if ($LASTEXITCODE -or (Get-FileHash candidate/SHA256SUMS.txt).Hash -ne '215181E785D5587A8717C36D515166345E2A038C08957C334CEBF00C8679F251') { throw 'Manifest' }
+          foreach ($file in 'FireRust-Setup-x64.exe','FireRust-Portable-x64.zip') {
+            if ((Get-Content candidate/SHA256SUMS.txt) -notcontains ((Get-FileHash "candidate/$file").Hash + '  ' + $file)) { throw $file }
+          }
+          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '883cacbbab3ec0e33e150e0d30804a0a7e758ff12930b1ef3b61d79982775ba4') { throw 'Baseline mismatch' }
+          Expand-Archive FireRust-Portable-x64.zip A
+          Expand-Archive candidate/FireRust-Portable-x64.zip B
+          if ((Get-FileHash A/FireRust/runtime/xul.dll).Hash -ne (Get-FileHash B/FireRust/runtime/xul.dll).Hash) { throw 'Different Gecko' }
+          function Render($root) {
+            $shot = Join-Path $PWD "$([guid]::NewGuid()).png"
+            $p = Start-Process "$root/FireRust-Portable.exe" -ArgumentList ('-headless -screenshot "{0}" about:blank' -f $shot) -PassThru
+            if (!$p.WaitForExit(45000) -or $p.ExitCode -or !(Test-Path $shot) -or !(Test-Path "$root/profile/places.sqlite")) { throw 'Launch' }
+          }
+          foreach ($id in 'A','B') {
+            Render "$id/FireRust"
+            Rename-Item "$id/FireRust" 'Moved #1'
+            Render "$id/Moved #1"
+            $prefs = "$id/Moved #1/profile/prefs.js"
+            $raw = Get-Content $prefs -Raw
+            if (!$raw.Contains('Moved%20%231/home/home.html')) { throw "Homepage relocation $id" }
+            $raw -replace 'user_pref\("browser.startup.homepage", ".*?"\);','user_pref("browser.startup.homepage", "about:blank");' | Set-Content $prefs -Encoding utf8NoBOM
+            Rename-Item "$id/Moved #1" 'Moved twice'
+            Render "$id/Moved twice"
+            $blank = (Get-Content "$id/Moved twice/profile/prefs.js" -Raw).Contains('user_pref("browser.startup.homepage", "about:blank");')
+            Write-Host "$id retained blank=$blank"
+            if ($id -eq 'B' -and !$blank) { throw 'Preference reset' }
+          }
