@@ -20,6 +20,8 @@ jobs:
           [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
           rustc --edition=2021 -D warnings -O launcher.rs -o candidate.exe
           if ($LASTEXITCODE) { throw 'Compilation failed' }
+          '<body style="background:green">test</body>' | Set-Content probe.html
+          $url = ([uri](Resolve-Path probe.html).Path).AbsoluteUri
           foreach ($variant in 'baseline','candidate') {
             Expand-Archive FireRust-Portable-x64.zip $variant
             $dir = "$PWD/$variant/FireRust"
@@ -35,7 +37,7 @@ jobs:
                 $dir = "$PWD/$variant/$stage folder"
               }
               $shot = "$PWD/$variant-$stage.png"
-              $p = Start-Process "$dir/FireRust-Portable.exe" -ArgumentList ('-headless -screenshot "{0}" -url about:blank' -f $shot) -PassThru -WindowStyle Hidden
+              $p = Start-Process "$dir/FireRust-Portable.exe" -ArgumentList ('-headless -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
               if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw 'Launch failed' }
               $home = (Select-String -Path "$dir/profile/prefs.js" -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
               Write-Host "RESULT $variant $stage $home"
