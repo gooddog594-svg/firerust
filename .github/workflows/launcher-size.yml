@@ -1,0 +1,49 @@
+name: FireRust launcher size and startup
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/launcher-size.yml']
+permissions:
+  contents: read
+jobs:
+  move:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: pwsh
+        run: |
+          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '883cacbbab3ec0e33e150e0d30804a0a7e758ff12930b1ef3b61d79982775ba4') { throw 'Baseline mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          rustc --edition=2021 -D warnings -C opt-level=s launcher.rs -o control.exe
+          if ($LASTEXITCODE) { throw 'Control compile failed' }
+          rustc --edition=2021 -D warnings -C opt-level=s -C lto=fat -C codegen-units=1 -C strip=symbols launcher.rs -o compact.exe
+          if ($LASTEXITCODE) { throw 'Compact compile failed' }
+          Expand-Archive FireRust-Portable-x64.zip source
+          Add-Type -AssemblyName System.Drawing.Common
+          '<!doctype html><style>.ok{background:#126734}</style><body><script>document.body.className="ok"</script>' | Set-Content probe.html
+          $url = ([uri](Resolve-Path probe.html).Path).AbsoluteUri
+          foreach ($v in 'stock','control','compact') {
+            Copy-Item source\FireRust $v -Recurse
+            if ($v -ne 'stock') { Copy-Item "$v.exe" "$v\FireRust-Portable.exe" }
+            Write-Host "SIZE $v $((Get-Item "$v\FireRust-Portable.exe").Length)"
+          }
+          $i = 0
+          foreach ($v in 'stock','control','compact','stock','control','compact','compact','control','stock','control','compact','stock','stock','compact','control','compact','stock','control','control','stock','compact') {
+            $i++
+            $shot = "$PWD\$i.png"
+            $argsList = '-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process "$PWD\$v\FireRust-Portable.exe" -ArgumentList $argsList -WindowStyle Hidden -PassThru
+            while (!(Test-Path $shot) -and !$p.HasExited -and $watch.ElapsedMilliseconds -lt 60000) { Start-Sleep -Milliseconds 10 }
+            $ms = $watch.ElapsedMilliseconds
+            if (!$p.WaitForExit(10000) -or $p.ExitCode) { throw 'Launch failed' }
+            $img = [Drawing.Bitmap]::new($shot)
+            try {
+              if ($img.GetPixel(120,120).Name -ne 'ff126734') { throw 'Render mismatch' }
+            } finally { $img.Dispose() }
+            if ($i -gt 3) { Write-Host "RESULT $v $ms" }
+          }
