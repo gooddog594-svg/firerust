@@ -95,3 +95,9 @@ Next, compare a losslessly optimised PNG with identical decoded pixels using the
 [Windows logo test](https://github.com/gooddog594-svg/firerust/actions/runs/50357226266) rejected lossless PNG re-encoding. Identical RGBA pixels cost 14,437 bytes versus 13,513 stock. Median visible logo time was 1,001.5 versus 996 ms on the same verified v0.18.2 runtime and reused profile (two warmups, eight measured launches each). No shipping change.
 
 Next, measure idle process memory and CPU after startup on reused profiles with and without speculative connections. Verify the preference is active before testing.
+
+## 18 December 2026, 19:17 London
+
+Speculative URL bar and Places connections already disabled. [Foreground Windows trial](https://github.com/gooddog594-svg/firerust/actions/runs/50368374102) tested a 5 s SpiderMonkey compaction delay against 15 s on verified v0.18.2, reused profile, ABBA BAAB. Median private memory 411.84 → 412.96 MiB, visible logo 951.5 → 899.5 ms with a 3539 ms candidate outlier. CPU at 20–40 s fell from 0.780 to 0.156% of one core but work could simply move earlier. No change accepted.
+
+Next, measure cumulative CPU from launch through 60 s with reversed ordering and include early memory peaks.
