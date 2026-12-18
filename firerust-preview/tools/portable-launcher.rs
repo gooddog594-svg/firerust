@@ -116,10 +116,18 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         // Do not reset a custom homepage or rewrite prefs on every launch.
         let marker = profile.join("firerust-home.txt");
         let location = folder.to_string_lossy();
-        let previous = fs::read_to_string(&marker).unwrap_or_default();
+        let previous = match fs::read_to_string(&marker) {
+            Ok(value) => value,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            // Preserve preferences if the marker was damaged. Repair it below.
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => String::new(),
+            Err(error) => return Err(error),
+        };
         if previous != location {
             if previous.is_empty() {
-                initialize_homepage(folder, &profile)?;
+                if !marker.try_exists()? {
+                    initialize_homepage(folder, &profile)?;
+                }
             } else {
                 // A move is not an installation. Only relocate the bundled URL.
                 let prefs = fs::read_to_string(profile.join("prefs.js"))?;
