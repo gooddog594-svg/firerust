@@ -49,3 +49,9 @@ Next, test missing portable marker recovery with an existing profile and an expl
 [Ten Windows launches](https://github.com/gooddog594-svg/firerust/actions/runs/50248797423) used the verified v0.18.1 portable runtime. A missing marker now triggers first-run setup only if neither places.sqlite nor compatibility.ini exists. Both versions located the logo page on fresh extraction and relocation. Stock reset about:blank after marker loss. The candidate preserved it, recreated the marker and kept the choice on reopen. Without the marker, a previously bundled URL cannot reliably be distinguished from a custom local URL.
 
 Next, check whether the installer preserves existing homepage choices on upgrade, including about:blank. Keep fresh installs on the logo page.
+
+## 18 December 2026, 08:43 London
+
+[Windows installer comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50258507105) verified matching xul.dll hashes. Reinstalling v0.18.1 replaced about:blank with the logo page. The candidate skips profile initialisation on upgrade, preserving prefs.js byte for byte with blank and custom homepages. Fresh logo rendering, both JS/CSS launch checks and uninstall passed. Existing profiles keep their settings, including old tuning values.
+
+Next, test reducing background work from unused dashboard feeds on the verified portable runtime. Measure idle CPU and RAM with balanced fresh profiles before adopting changes.
