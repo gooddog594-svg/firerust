@@ -107,3 +107,9 @@ Next, measure cumulative CPU from launch through 60 s with reversed ordering and
 [First-minute Windows test](https://github.com/gooddog594-svg/firerust/actions/runs/50377426213) rejected the 5 s compaction delay. On verified v0.18.2 with a reused profile (BAAB ABBA), median observed Gecko CPU rose from 2.071 to 2.094 s despite faster logo paint (751 → 726 ms) and lower private memory (early sampled peak 540 → 528 MiB, late 401 → 394 MiB). First pair had extreme values including 15.938 CPU seconds for the candidate. Sampling after paint misses short-lived processes. Keep 15 s.
 
 Next, use full-minute warmups before comparing idle and eight-tab memory with a smaller decoded image cache on image-heavy local pages. Check tab revisit latency.
+
+## 18 December 2026, evening
+
+[Windows image trial](https://github.com/gooddog594-svg/firerust/actions/runs/50381322046) tested a 64 MiB decoded cache limit on verified v0.18.2. Four headless trials each, fresh profiles, BAAB ABBA after warmup. Median early private memory fell from 588.9 to 556.5 MiB but later rose from 492.7 to 496.1 MiB. Median revisit time fell from 35.5 to 31.75 ms and switching CPU fell from 398.5 to 375.0 ms. Idle CPU varied up to 9.52%. No adoption.
+
+Next, repeat with longer settling and a 96 MiB limit to check sustained memory and CPU.
