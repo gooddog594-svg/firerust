@@ -1,0 +1,42 @@
+name: Publish verified FireRust 0.18.2 preview
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/release-0182.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: firerust-windows-optimise
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.18.2-preview.1
+          sha=f634cebb5680fc9bc21cab64af93730e39023fac
+          test "$(gh run view 50296598712 --json conclusion,headSha --jq '.conclusion+" "+.headSha')" = "success $sha"
+          test "$(gh run view 50306426720 --json conclusion,headSha --jq '.conclusion+" "+.headSha')" = "success 4a0ede2e3161aec7f478b32c9e3832f2bb00e891"
+          gh run download 50296598712 -n windows-x64
+          check() {
+            echo "215181e785d5587a8717c36d515166345e2a038c08957c334cebf00c8679f251  SHA256SUMS.txt" | sha256sum -c -
+            sha256sum -c SHA256SUMS.txt
+          }
+          check
+          window() {
+            test "$(date -u +%Y%m%d%H%M)" -ge 202612181410
+            test "$(date -u +%Y%m%d%H%M)" -lt 202612181430
+          }
+          window
+          gh release create "$tag" --draft --prerelease --target "$sha" --title 'FireRust 0.18.2 Windows x64 preview' --notes 'Portable launches now release the launcher process after starting Gecko, saving about 1 MiB. Moving a portable profile and upgrading an installation preserve homepage choices. Missing preferences can be regenerated after a move, but lost settings cannot be recovered. No consistent whole-browser RAM or CPU improvement was established. Windows x64 preview with unsigned FireRust launcher and installer. [Package verification](https://github.com/gooddog594-svg/firerust/actions/runs/50296598712) · [Profile comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50306426720)' FireRust-Setup-x64.exe FireRust-Portable-x64.zip SHA256SUMS.txt
+          mkdir verify
+          cd verify
+          gh release download "$tag" -p '*'
+          check
+          window
+          gh release edit "$tag" --draft=false --prerelease --latest=false
+          gh release view "$tag" --json url,isDraft,isPrerelease
