@@ -148,13 +148,19 @@ def measure_images(url, baseline, profile, warmup=False):
     options.binary_location = str(package / "runtime/firefox.exe")
     for arg in ("-headless", "-profile", str(profile)):
         options.add_argument(arg)
-    expiry = 10000 if baseline else 3000
+    limited = os.getenv("FIRERUST_CAP")
+    expiry = 10000 if baseline or limited else 3000
+    if limited and not baseline:
+        options.set_preference("image.mem.surfacecache.max_size_kb", int(limited))
     options.set_preference("image.mem.surfacecache.min_expiration_ms", expiry)
     options.set_preference("image.mem.surfacecache.size_factor", 8)
     options.set_preference("javascript.options.compact_on_user_inactive_delay", 15000)
     with webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"])) as browser:
         with browser.context("chrome"):
             assert browser.execute_script("return Services.prefs.getIntPref('image.mem.surfacecache.min_expiration_ms')") == expiry
+            cap = browser.execute_script("return Services.prefs.getIntPref('image.mem.surfacecache.max_size_kb', -1)")
+            if limited and not baseline:
+                assert cap == int(limited)
         root = psutil.Process(browser.capabilities["moz:processID"])
         first = browser.current_window_handle
         tabs = []
@@ -164,7 +170,12 @@ def measure_images(url, baseline, profile, warmup=False):
                 img.decode().then(() => requestAnimationFrame(() => requestAnimationFrame(
                     () => done(img.naturalWidth === 1600 && !document.hidden))), () => done(false));
             """)
-        for i in range(12):
+        if limited:
+            browser.get((package / "home/home.html").as_uri())
+            time.sleep(60 if warmup else 12)
+            idle, idlecpu = sample_window(root, 10)
+            print(f"{cap=} {idle=:.1f} {idlecpu=:.2f}", flush=True)
+        for i in range(8 if limited else 12):
             browser.switch_to.new_window("tab")
             tabs.append(browser.current_window_handle)
             browser.get(f"{url}history/{i}")
@@ -184,7 +195,7 @@ def measure_images(url, baseline, profile, warmup=False):
         switch_cpu_ms = 1000 * sum(max(0, value - before_switch.get(key, 0))
                                    for key, value in after_switch.items())
         label = "WARMUP" if warmup else "RESULT"
-        print(f"{label} {expiry=} switchCPUms={switch_cpu_ms:.1f} early={early:.1f} late={late:.1f} "
+        print(f"{label} {cap=} {expiry=} switchCPUms={switch_cpu_ms:.1f} early={early:.1f} late={late:.1f} "
               f"cpu={0.4*cpu1+0.6*cpu2:.2f} returnMs={statistics.median(delays):.1f} "
               f"maxMs={max(delays):.1f}", flush=True)
 
@@ -257,6 +268,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
             measure_images(url, True, Path(profile), warmup=True)
         if os.getenv("FIRERUST_REVERSE"):
             order = [not value for value in order]
+    if os.getenv("FIRERUST_CAP"):
+        order += [not x for x in order]
     for baseline in order:
         with tempfile.TemporaryDirectory() as profile:
             trial = measure_images if os.getenv("FIRERUST_IMAGES") else measure
