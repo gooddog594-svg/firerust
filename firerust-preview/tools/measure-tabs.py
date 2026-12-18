@@ -189,6 +189,56 @@ def measure_images(url, baseline, profile, warmup=False):
               f"maxMs={max(delays):.1f}", flush=True)
 
 
+def measure_feeds(profile, baseline, warmup=False):
+    import shutil
+    package = Path("source/FireRust").resolve()
+    shutil.copytree(package / "profile", profile, dirs_exist_ok=True)
+    options = webdriver.FirefoxOptions()
+    options.binary_location = str(package / "runtime/firefox.exe")
+    for arg in ("-headless", "-profile", str(profile)):
+        options.add_argument(arg)
+    for key, value in [("image.mem.surfacecache.min_expiration_ms", 10000),
+                       ("image.mem.surfacecache.size_factor", 8),
+                       ("javascript.options.compact_on_user_inactive_delay", 15000)]:
+        options.set_preference(key, value)
+    prefix = "browser.newtabpage.activity-stream."
+    names = [prefix + name for name in ("feeds.system.topsites", "feeds.system.topstories",
+                                        "feeds.system.highlights", "feeds.telemetry", "telemetry")]
+    if not baseline:
+        for key in names:
+            options.set_preference(key, False)
+    with webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"])) as driver:
+        root = psutil.Process(driver.capabilities["moz:processID"])
+        driver.get((package / "home/home.html").as_uri())
+        with driver.context("chrome"):
+            values = driver.execute_script("""
+                return arguments[0].map(k => Services.prefs.getPrefType(k) === 128
+                  ? Services.prefs.getBoolPref(k) : null);
+            """, names)
+            if not baseline:
+                assert values == [False] * len(names)
+        time.sleep(12)
+        idle, idle_cpu = sample_window(root, 20)
+        for i in range(8):
+            handles = set(driver.window_handles)
+            with driver.context("chrome"):
+                driver.execute_script("gBrowser.selectedTab = gBrowser.addTrustedTab('about:newtab');")
+            opened = WebDriverWait(driver, 10).until(lambda d: set(d.window_handles) - handles)
+            driver.switch_to.window(opened.pop())
+        time.sleep(5)
+        assert driver.execute_script("return document.scripts.length === 0 && getComputedStyle(document.documentElement,'::before').backgroundImage.includes('gradient')")
+        tabs, tabs_cpu = sample_window(root, 20)
+        label = "WARMUP" if warmup else "RESULT"
+        print(f"{label} {baseline=} {values=} idle={idle:.1f} cpu={idle_cpu:.2f} tabs={tabs:.1f} tabsCPU={tabs_cpu:.2f}", flush=True)
+
+
+if os.getenv("FIRERUST_FEEDS"):
+    for index, baseline in enumerate([True, True, False, False, True]):
+        with tempfile.TemporaryDirectory() as profile:
+            measure_feeds(Path(profile), baseline, index == 0)
+    raise SystemExit(0)
+
+
 with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/"
