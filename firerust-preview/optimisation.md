@@ -113,3 +113,9 @@ Next, use full-minute warmups before comparing idle and eight-tab memory with a 
 [Windows image trial](https://github.com/gooddog594-svg/firerust/actions/runs/50381322046) tested a 64 MiB decoded cache limit on verified v0.18.2. Four headless trials each, fresh profiles, BAAB ABBA after warmup. Median early private memory fell from 588.9 to 556.5 MiB but later rose from 492.7 to 496.1 MiB. Median revisit time fell from 35.5 to 31.75 ms and switching CPU fell from 398.5 to 375.0 ms. Idle CPU varied up to 9.52%. No adoption.
 
 Next, repeat with longer settling and a 96 MiB limit to check sustained memory and CPU.
+
+## 18 December 2026, 21:25 London
+
+[96 MiB image cache](https://github.com/gooddog594-svg/firerust/actions/runs/50388735237) rejected on verified v0.18.2. Four headless trials per arm, ABBA BAAB, fresh profiles. Median eight-tab private memory during seconds 25–55 barely changed (472.45 → 471.50 MiB), CPU rose from 0.21 to 0.415% of one core and homepage idle memory rose from 436.2 to 444.35 MiB. Median revisit time improved from 42.75 to 39.25 ms. Defaults unchanged.
+
+Next, test portable startup recovery when both the marker and prefs.js are missing, preserving surviving profile data.
