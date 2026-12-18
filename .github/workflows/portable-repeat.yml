@@ -44,7 +44,9 @@ jobs:
             $root = "$id/Moved"
             Rename-Item "$id/FireRust" Moved
             Rename-Item "$root/profile/prefs.js" saved.js
-            $out = "$PWD/$id.png"
+            $out = Join-Path $PWD "$id.png"
             $code = Invoke-Probe $root "-headless -screenshot `"$out`" about:blank"
+            for ($n=0; $id -eq 'B' -and $n -lt 50 -and (!(Test-Path $out) -or !(Test-Path "$root/profile/prefs.js")); $n++) { Start-Sleep -Milliseconds 200 }
+            Write-Host "image=$(Test-Path $out) prefs=$(Test-Path "$root/profile/prefs.js")"
             if ($id -eq 'B' -and ($code -ne 0 -or !(Test-Path $out) -or !(Test-Path "$root/profile/prefs.js"))) { throw 'recovery failed' }
           }
