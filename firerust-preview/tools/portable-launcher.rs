@@ -33,7 +33,11 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
         // An incomplete portable extraction may lack the initial prefs file.
         // Keep installed profiles and unreadable files on the error path.
         Err(e) if e.kind() == io::ErrorKind::NotFound && profile == folder.join("profile") => {
-            String::new()
+            #[cfg(portable_defaults)]
+            let seed = include_str!("prefs.js");
+            #[cfg(not(portable_defaults))]
+            let seed = "";
+            seed.to_owned()
         }
         Err(e) => return Err(e),
     };
