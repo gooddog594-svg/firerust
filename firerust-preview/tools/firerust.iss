@@ -36,10 +36,12 @@ Name: "{userprograms}\FireRust"; Filename: "{app}\FireRust.exe"; AppUserModelID:
 Name: "{userdesktop}\FireRust"; Filename: "{app}\FireRust.exe"; AppUserModelID: "FireRust.Desktop"
 
 [Run]
-Filename: "{app}\FireRust.exe"; Parameters: "--initialize-homepage"; Flags: waituntilterminated
 Filename: "{app}\FireRust.exe"; Description: "Open FireRust"; Flags: postinstall nowait skipifsilent
 
 [Code]
+var
+  SeedProfile: Boolean;
+
 procedure AppendStyles(Target, SourceName, Marker: String);
 var
   Stylesheet: String;
@@ -72,8 +74,17 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Status: Integer;
 begin
+  if CurStep = ssInstall then
+    SeedProfile := not FileExists(ExpandConstant('{localappdata}\FireRust\profile\prefs.js'));
   if CurStep <> ssPostInstall then Exit;
+  if SeedProfile then begin
+    if not Exec(ExpandConstant('{app}\FireRust.exe'), '--initialize-homepage', '',
+                SW_HIDE, ewWaitUntilTerminated, Status) or (Status <> 0) then
+      RaiseException('FireRust could not initialise the new profile.');
+  end;
   AppendStyles('userChrome.css', 'menu.css', 'FireRust minimal menus v2');
   AppendStyles('userContent.css', 'userContent.css', 'FireRust blank tab v2');
   AppendStyles('userContent.css', 'settings.css', 'FireRust settings v2');
