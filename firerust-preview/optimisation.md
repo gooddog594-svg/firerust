@@ -83,3 +83,9 @@ Next, retest the exact windows-x64 artifact after moving an active portable prof
 ## 18 December 2026, 14:12 London
 
 [Six Windows launches](https://github.com/gooddog594-svg/firerust/actions/runs/50306426720) with identical xul.dll confirmed both packages followed the logo URL through spaces and a hash character. Only 0.18.2 retained about:blank on the second move. [Published v0.18.2-preview.1](https://github.com/gooddog594-svg/firerust/releases/tag/v0.18.2-preview.1) after [downloaded draft hashes passed](https://github.com/gooddog594-svg/firerust/actions/runs/50312638753). Future experiment, measure interactive first paint on reused profiles. No further builds in this window.
+
+## 18 December 2026, 17:11 London
+
+[Visible startup test](https://github.com/gooddog594-svg/firerust/actions/runs/50346261568) rejected high priority synchronous logo decoding. Median time to visible orange pixels in the foreground Gecko window rose from 1382.5 to 1421.5 ms (+2.8%). Same SHA-256 verified v0.18.2 portable runtime and reused profile, two warmups then ABBA BAAB. Screen sampling estimates logo paint, not input readiness. Production unchanged.
+
+Next, compare a losslessly optimised PNG with identical decoded pixels using the same test and reversed order.
