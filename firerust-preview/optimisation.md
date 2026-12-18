@@ -61,3 +61,9 @@ Next, test reducing background work from unused dashboard feeds on the verified 
 [Windows feed test](https://github.com/gooddog594-svg/firerust/actions/runs/50266961522) rejected disabling five Activity Stream preferences together. On the same v0.18.1 runtime, idle private memory averaged 393.5 → 381.1 MiB and CPU 8.74 → 8.00% of one core. After eight new tabs, memory fell from 478.0 to 470.1 MiB but CPU rose from 1.02 to 1.37% in two consistently worse trials. Logo CSS passed. Headless ABBA with fresh profiles, one excluded warmup and 20-second samples. Some stock preferences varied at startup.
 
 Next, isolate Activity Stream telemetry alone with longer settling and reverse trial order. Keep defaults pending repeatable gains without CPU regression.
+
+## 18 December 2026, 10:38 London
+
+[Telemetry alone](https://github.com/gooddog594-svg/firerust/actions/runs/50276414463) rejected. Verified v0.18.1 portable runtime, headless fresh profiles, BAAB after warmup, 30 s idle and 15 s tab settling. Mean private MiB fell from 420.05 to 418.40 idle but rose from 456.65 to 458.95 with eight extra tabs. CPU changes (2.655 → 2.575 and 0.625 → 0.550% of one core) were within trial variation. Logo and preference checks passed. No shipping change.
+
+Next, measure repeat portable startup and profile writes with an unchanged profile against v0.18.1. Check whether redundant writes can be skipped safely.
