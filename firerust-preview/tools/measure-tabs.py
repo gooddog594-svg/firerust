@@ -140,9 +140,54 @@ def measure(url, baseline, profile):
         assert browser.current_url == url + "busy/0"
 
 
+def measure_images(url, baseline, profile):
+    import shutil
+    package = Path("source/FireRust").resolve()
+    shutil.copytree(package / "profile", profile, dirs_exist_ok=True)
+    options = webdriver.FirefoxOptions()
+    options.binary_location = str(package / "runtime/firefox.exe")
+    for arg in ("-headless", "-profile", str(profile)):
+        options.add_argument(arg)
+    expiry = 10000 if baseline else 3000
+    options.set_preference("image.mem.surfacecache.min_expiration_ms", expiry)
+    options.set_preference("image.mem.surfacecache.size_factor", 8)
+    options.set_preference("javascript.options.compact_on_user_inactive_delay", 15000)
+    with webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"])) as browser:
+        with browser.context("chrome"):
+            assert browser.execute_script("return Services.prefs.getIntPref('image.mem.surfacecache.min_expiration_ms')") == expiry
+        root = psutil.Process(browser.capabilities["moz:processID"])
+        first = browser.current_window_handle
+        tabs = []
+        def decode():
+            assert browser.execute_async_script("""
+                const done = arguments[0], img = document.images[0];
+                img.decode().then(() => requestAnimationFrame(() => requestAnimationFrame(
+                    () => done(img.naturalWidth === 1600 && !document.hidden))), () => done(false));
+            """)
+        for i in range(12):
+            browser.switch_to.new_window("tab")
+            tabs.append(browser.current_window_handle)
+            browser.get(f"{url}history/{i}")
+            decode()
+        browser.switch_to.window(first)
+        time.sleep(5)
+        early, cpu1 = sample_window(root, 8)
+        late, cpu2 = sample_window(root, 12)
+        delays = []
+        for tab in tabs:
+            start = time.monotonic()
+            browser.switch_to.window(tab)
+            decode()
+            delays.append((time.monotonic() - start) * 1000)
+        print(f"RESULT {expiry=} early={early:.1f} late={late:.1f} "
+              f"cpu={0.4*cpu1+0.6*cpu2:.2f} returnMs={statistics.median(delays):.1f} "
+              f"maxMs={max(delays):.1f}", flush=True)
+
+
 with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     for baseline in [True, False, False, True]:
         with tempfile.TemporaryDirectory() as profile:
-            measure(f"http://127.0.0.1:{server.server_port}/", baseline, Path(profile))
+            trial = measure_images if os.getenv("FIRERUST_IMAGES") else measure
+            trial(f"http://127.0.0.1:{server.server_port}/", baseline, Path(profile))
     server.shutdown()
