@@ -5,3 +5,9 @@
 [Windows package checks](https://github.com/gooddog594-svg/firerust/actions/runs/50183850652) passed before this change. [Portable comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50193798223) ran six headless launches on the same SHA-256 checked v0.18.1-preview.1 ZIP, swapping only the Rust launcher. Both followed the bundled homepage after copying to a path containing spaces. The old launcher reset a chosen about:blank after another copy. The candidate preserved it and skips rewriting preferences for custom homepages. No RAM or CPU claim.
 
 Next, benchmark the resident launcher cost on the same ZIP using alternating trial order and total process private bytes. Keep release checks separate.
+
+## 18 December 2026, 01:36 London
+
+[Portable idle comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50202120054) used fresh profiles on the verified 0.18.1 runtime. Desktop launches omit the wait flag. Command-line screenshot completion passed. ABBA trial medians of five samples after 12 seconds were 438.62, 420.20, 416.79 and 433.91 MiB private bytes. Baseline averaged 436.27 MiB and candidate 418.50 MiB. Six Firefox processes remained in both. The Rust launcher alone accounted for 1.00–1.05 MiB of confirmed savings. Two trials each cannot attribute the rest to the flag.
+
+Next, isolate the wait flag against 72f38d6 with the same compiler flags and repeated launches. Retain only if beneficial. Profile and package gates remain required.
