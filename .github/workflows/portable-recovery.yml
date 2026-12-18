@@ -1,0 +1,56 @@
+name: Portable incomplete profile recovery
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/portable-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: firerust-windows-optimise
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
+          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '117fd06bcd39c1877e7c21940e66990cecef4dd5e4593d0140fdc08481b19606') { throw 'Runtime mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          Expand-Archive FireRust-Portable-x64.zip A
+          Copy-Item A B -Recurse
+          rustc --edition=2021 -D warnings -C opt-level=s -o B/FireRust/FireRust-Portable.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'compile' }
+          function Invoke-Probe($root,$params) {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $proc = Start-Process "$root/FireRust-Portable.exe" -ArgumentList $params -PassThru
+            if (!$proc.WaitForExit(45000)) { throw 'timeout' }
+            Write-Host "$root exit=$($proc.ExitCode) elapsed=$($timer.ElapsedMilliseconds)ms"
+            return $proc.ExitCode
+          }
+          foreach ($id in 'A','B','B','A') {
+            $root = "$id/FireRust"
+            $dir = "$root/profile"
+            Rename-Item $dir ([guid]::NewGuid().ToString())
+            New-Item -Type Directory "$dir/chrome" | Out-Null
+            Set-Content "$dir/chrome/keep.txt" 'existing data'
+            $hash = (Get-FileHash "$dir/chrome/keep.txt").Hash
+            $out = Join-Path $PWD "$([guid]::NewGuid()).png"
+            $code = Invoke-Probe $root ('-headless -screenshot "{0}" about:blank' -f $out)
+            if ((Get-FileHash "$dir/chrome/keep.txt").Hash -ne $hash) { throw 'data changed' }
+            if ($id -eq 'B') {
+              if ($code -or !(Test-Path $out) -or !(Test-Path "$dir/firerust-home.txt")) { throw 'recovery' }
+              if (!(Get-Content "$dir/prefs.js" -Raw).Contains('/home/home.html')) { throw 'logo URL' }
+              Start-Sleep -Seconds 4
+              Remove-Item "$dir/prefs.js","$dir/firerust-home.txt"
+              $next = Join-Path $PWD "$([guid]::NewGuid()).png"
+              if ((Invoke-Probe $root ('-headless -screenshot "{0}" about:blank' -f $next)) -or !(Test-Path $next)) { throw 'used profile' }
+              Start-Sleep -Seconds 4
+            }
+          }
