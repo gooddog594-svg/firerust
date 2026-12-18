@@ -125,7 +125,12 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         };
         if previous != location {
             if previous.is_empty() {
-                if !marker.try_exists()? {
+                // Gecko creates these files on first use. Losing the location
+                // marker later must not reapply the packaged preferences.
+                if !marker.try_exists()?
+                    && !profile.join("places.sqlite").try_exists()?
+                    && !profile.join("compatibility.ini").try_exists()?
+                {
                     initialize_homepage(folder, &profile)?;
                 }
             } else {
