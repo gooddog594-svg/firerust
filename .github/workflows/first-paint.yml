@@ -31,12 +31,19 @@ jobs:
           user.SetProcessDPIAware()
           root = Path('FireRust').resolve()
           exe = root / 'FireRust-Portable.exe'
-          page = root / 'home/home.html'
+          from PIL import Image
+          from io import BytesIO
+          page = root / 'home/firefox.png'
           original = page.read_bytes()
-          changed = original.replace(b'<img src=', b'<img fetchpriority="high" decoding="sync" src=')
-          assert changed != original
+          png = Image.open(BytesIO(original))
+          buf = BytesIO()
+          png.save(buf, format='PNG', optimize=True)
+          changed = buf.getvalue()
+          decoded = Image.open(BytesIO(changed))
+          assert decoded.size == png.size and decoded.convert('RGBA').tobytes() == png.convert('RGBA').tobytes()
+          print('PNG bytes',len(original),len(changed),flush=True)
           results = {'A': [], 'B': []}
-          for i, key in enumerate('ABABBABAAB'):
+          for i, key in enumerate('BABAABABBAABBABAAB'):
               page.write_bytes(original if key=='A' else changed)
               start = time.perf_counter()
               proc = subprocess.Popen([exe])
