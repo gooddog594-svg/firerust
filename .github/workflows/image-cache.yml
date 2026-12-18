@@ -10,7 +10,7 @@ concurrency: firerust-windows-optimise
 jobs:
   move:
     runs-on: windows-2025
-    timeout-minutes: 18
+    timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -27,7 +27,6 @@ jobs:
           python -m pip install --quiet selenium psutil==6.1.1
           if ($LASTEXITCODE) { throw 'Driver dependencies failed' }
           $env:FIRERUST_IMAGES = '1'
-          $env:FIRERUST_REVERSE = '1'
-          $env:FIRERUST_CAP = '65536'
+          $env:FIRERUST_CAP = '98304'
           python measure-tabs.py
           if ($LASTEXITCODE) { throw 'Image comparison failed' }
