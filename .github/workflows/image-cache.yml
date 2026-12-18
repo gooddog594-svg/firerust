@@ -5,17 +5,22 @@ on:
     paths: ['.github/workflows/image-cache.yml']
 permissions:
   contents: read
+  actions: read
+concurrency: firerust-windows-optimise
 jobs:
   move:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 18
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - shell: pwsh
         run: |
-          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
-          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '883cacbbab3ec0e33e150e0d30804a0a7e758ff12930b1ef3b61d79982775ba4') { throw 'Baseline mismatch' }
+          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
+          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '117fd06bcd39c1877e7c21940e66990cecef4dd5e4593d0140fdc08481b19606') { throw 'Runtime mismatch' }
           $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/measure-tabs.py?ref=$env:GITHUB_SHA" --jq .content | Out-String
           [IO.File]::WriteAllBytes("$PWD/measure-tabs.py",[Convert]::FromBase64String($src))
           Expand-Archive FireRust-Portable-x64.zip source
@@ -23,5 +28,6 @@ jobs:
           if ($LASTEXITCODE) { throw 'Driver dependencies failed' }
           $env:FIRERUST_IMAGES = '1'
           $env:FIRERUST_REVERSE = '1'
+          $env:FIRERUST_CAP = '65536'
           python measure-tabs.py
           if ($LASTEXITCODE) { throw 'Image comparison failed' }
