@@ -11,3 +11,9 @@ Next, benchmark the resident launcher cost on the same ZIP using alternating tri
 [Portable idle comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50202120054) used fresh profiles on the verified 0.18.1 runtime. Desktop launches omit the wait flag. Command-line screenshot completion passed. ABBA trial medians of five samples after 12 seconds were 438.62, 420.20, 416.79 and 433.91 MiB private bytes. Baseline averaged 436.27 MiB and candidate 418.50 MiB. Six Firefox processes remained in both. The Rust launcher alone accounted for 1.00–1.05 MiB of confirmed savings. Two trials each cannot attribute the rest to the flag.
 
 Next, isolate the wait flag against 72f38d6 with the same compiler flags and repeated launches. Retain only if beneficial. Profile and package gates remain required.
+
+## 18 December 2026, 02:36 London
+
+[Ten Windows trials](https://github.com/gooddog594-svg/firerust/actions/runs/50209953912) on the verified v0.18.1 ZIP averaged 437.05 MiB stock (2), 431.04 MiB with wait (4), 430.07 MiB without (4). The flag comparison split two wins each across adjacent pairs. Reverted flag removal. Only the roughly 1 MiB launcher saving is consistent. Both empty and invalid UTF-8 location markers recovered while preserving about:blank. A missing marker still denotes first use.
+
+Next, replace the historical wait switch in portable-idle.yml before rerunning it. Test multi-tab image memory with decoded images and measured return-to-tab latency.
