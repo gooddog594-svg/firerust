@@ -10,7 +10,7 @@ concurrency: firerust-windows-optimise
 jobs:
   paint:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - shell: pwsh
         env:
@@ -44,8 +44,9 @@ jobs:
                   except psutil.NoSuchProcess:
                       continue
               return private/1048576,cpu
+          print("paint_ms early_peak_MiB late_MiB cpu20_s cpu60_s")
           results = {'A': [], 'B': []}
-          for i, key in enumerate('AABBABAAB'):
+          for i, key in enumerate('ABAABABBA'):
               if i:
                   data = prefs.read_bytes()
                   prefix = f'user_pref("{name}", '.encode()
@@ -78,18 +79,24 @@ jobs:
 
               browser = psutil.Process(pid.value)
               if i:
-                  time.sleep(20)
-                  _,prev = snapshot(browser)
-                  begin = time.monotonic()
-                  used = 0
-                  ram = []
-                  for _ in range(10):
-                      time.sleep(2)
+                  totals = {}
+                  early, late = [], []
+                  while True:
                       mem,cur = snapshot(browser)
-                      ram.append(mem)
-                      used += sum(max(0,v-prev.get(k,0)) for k,v in cur.items())
-                      prev = cur
-                  row = [ms,round(statistics.median(ram),2),round(100*used/(time.monotonic()-begin),3)]
+                      elapsed = time.perf_counter()-start
+                      # Lifetime CPU includes work before first paint for surviving processes.
+                      for ident,seconds in cur.items():
+                          totals[ident] = max(totals.get(ident,0), seconds)
+                      if elapsed <= 20:
+                          early.append(mem)
+                          initial = sum(totals.values())
+                      if elapsed >= 40:
+                          late.append(mem)
+                      if elapsed >= 60:
+                          break
+                      time.sleep(min(.5,60-elapsed))
+                  row = [ms,round(max(early),2),round(statistics.median(late),2),
+                         round(initial,3),round(sum(totals.values()),3)]
                   print(key,row,flush=True)
                   results[key].append(row)
               user.PostMessageW(hwnd,0x10,0,0)
