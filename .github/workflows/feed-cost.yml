@@ -1,0 +1,26 @@
+name: FireRust dashboard feed comparison
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/feed-cost.yml']
+permissions:
+  contents: read
+jobs:
+  move:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - shell: pwsh
+        run: |
+          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '883cacbbab3ec0e33e150e0d30804a0a7e758ff12930b1ef3b61d79982775ba4') { throw 'Baseline mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/measure-tabs.py?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/measure-tabs.py",[Convert]::FromBase64String($src))
+          Expand-Archive FireRust-Portable-x64.zip source
+          python -m pip install --quiet selenium psutil==6.1.1
+          if ($LASTEXITCODE) { throw 'Driver dependencies failed' }
+          $env:FIRERUST_FEEDS = '1'
+          python measure-tabs.py
+          if ($LASTEXITCODE) { throw 'Feed comparison failed' }
