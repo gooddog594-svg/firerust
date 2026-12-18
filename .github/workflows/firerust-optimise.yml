@@ -5,6 +5,7 @@ on:
     paths: ['.github/workflows/firerust-optimise.yml']
 permissions:
   contents: read
+concurrency: firerust-windows-optimise
 jobs:
   desktop:
     runs-on: windows-2025
@@ -78,6 +79,31 @@ jobs:
           $files = 'FireRust-Setup-x64.exe','FireRust-Portable-x64.zip'
           $files | ForEach-Object { (Get-FileHash "output\$_").Hash.ToLowerInvariant() + '  ' + $_ } | Set-Content output/SHA256SUMS.txt -Encoding ascii
           Get-Content output/SHA256SUMS.txt
+          (Get-FileHash output/SHA256SUMS.txt).Hash | ForEach-Object { "MANIFEST_HASH=$_" >> $env:GITHUB_ENV }
+          Rename-Item output local-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            local-build/FireRust-Setup-x64.exe
+            local-build/FireRust-Portable-x64.zip
+            local-build/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: output
+      - name: Verify downloaded packages before execution
+        shell: pwsh
+        run: |
+          if ((Get-FileHash output/SHA256SUMS.txt).Hash -ne $env:MANIFEST_HASH) { throw 'Manifest changed' }
+          foreach ($file in 'FireRust-Setup-x64.exe','FireRust-Portable-x64.zip') {
+            $line = (Get-FileHash "output/$file").Hash.ToLowerInvariant() + '  ' + $file
+            if ((Get-Content output/SHA256SUMS.txt) -cnotcontains $line) { throw "Download mismatch $file" }
+            Write-Host "Verified $line"
+          }
           Expand-Archive output/FireRust-Portable-x64.zip -DestinationPath 'Extracted package'
       - name: Install, render a local page and uninstall
         shell: pwsh
