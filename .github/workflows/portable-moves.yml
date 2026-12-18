@@ -39,10 +39,10 @@ jobs:
               $shot = "$PWD\$variant-$stage.png"
               $p = Start-Process "$dir/FireRust-Portable.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
               if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw "Launch failed $variant $stage exit=$($p.ExitCode) shot=$(Test-Path $shot)" }
-              $home = (Select-String -Path "$dir/profile/prefs.js" -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
-              Write-Host "RESULT $variant $stage $home"
+              $pageUrl = (Select-String -Path "$dir/profile/prefs.js" -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
+              Write-Host "RESULT $variant $stage $pageUrl"
               if ($stage -eq 'custom') {
-                if ($variant -eq 'candidate' -and $home -ne 'about:blank') { throw 'User choice lost' }
-              } elseif ($home -ne ([uri](Resolve-Path "$dir/home/home.html").Path).AbsoluteUri) { throw 'Stale path' }
+                if ($variant -eq 'candidate' -and $pageUrl -ne 'about:blank') { throw 'User choice lost' }
+              } elseif ($pageUrl -ne ([uri](Resolve-Path "$dir/home/home.html").Path).AbsoluteUri) { throw 'Stale path' }
             }
           }
