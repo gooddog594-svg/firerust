@@ -55,3 +55,9 @@ Next, check whether the installer preserves existing homepage choices on upgrade
 [Windows installer comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50258507105) verified matching xul.dll hashes. Reinstalling v0.18.1 replaced about:blank with the logo page. The candidate skips profile initialisation on upgrade, preserving prefs.js byte for byte with blank and custom homepages. Fresh logo rendering, both JS/CSS launch checks and uninstall passed. Existing profiles keep their settings, including old tuning values.
 
 Next, test reducing background work from unused dashboard feeds on the verified portable runtime. Measure idle CPU and RAM with balanced fresh profiles before adopting changes.
+
+## 18 December 2026, 09:37 London
+
+[Windows feed test](https://github.com/gooddog594-svg/firerust/actions/runs/50266961522) rejected disabling five Activity Stream preferences together. On the same v0.18.1 runtime, idle private memory averaged 393.5 → 381.1 MiB and CPU 8.74 → 8.00% of one core. After eight new tabs, memory fell from 478.0 to 470.1 MiB but CPU rose from 1.02 to 1.37% in two consistently worse trials. Logo CSS passed. Headless ABBA with fresh profiles, one excluded warmup and 20-second samples. Some stock preferences varied at startup.
+
+Next, isolate Activity Stream telemetry alone with longer settling and reverse trial order. Keep defaults pending repeatable gains without CPU regression.
