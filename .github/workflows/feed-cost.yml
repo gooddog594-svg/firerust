@@ -1,4 +1,4 @@
-name: FireRust dashboard feed comparison
+name: FireRust isolated new-tab telemetry comparison
 on:
   push:
     branches: [windows-preview]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   move:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -21,6 +21,6 @@ jobs:
           Expand-Archive FireRust-Portable-x64.zip source
           python -m pip install --quiet selenium psutil==6.1.1
           if ($LASTEXITCODE) { throw 'Driver dependencies failed' }
-          $env:FIRERUST_FEEDS = '1'
+          $env:FIRERUST_FEEDS = 'telemetry'
           python measure-tabs.py
           if ($LASTEXITCODE) { throw 'Feed comparison failed' }
