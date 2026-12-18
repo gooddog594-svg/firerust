@@ -19,3 +19,9 @@ Next, isolate the wait flag against 72f38d6 with the same compiler flags and rep
 [Restored suite](https://github.com/gooddog594-svg/firerust/actions/runs/50210793555) passed recovery and CLI checks. Stock 436.14 vs candidate 440.63 MiB (two trials each) contradicts the initial total-memory gain. No reliable whole-browser reduction.
 
 Next, test multi-tab image memory with decoded images and measured return-to-tab latency.
+
+## 18 December 2026, 03:36 London
+
+[Image expiry comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50217962747) added a twelve-tab decoded PNG workload, checking active preference values, image decoding and two animation frames on return. Four headless ABBA runs used the same verified portable v0.18.1 runtime. Changing 10 s to 3 s gave early private memory 518.8 → 519.4 MiB, late 475.0 → 472.3 MiB, one-core CPU 7.18 → 4.56%, and average trial median return 35.5 → 35.8 ms. Keep 10 s. Memory changes were small and CPU samples varied with run order. No shipping preference change.
+
+Next, repeat in reversed order with a warmup and separate switch CPU measurement to check for extra decoding cost.
