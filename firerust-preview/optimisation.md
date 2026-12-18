@@ -67,3 +67,9 @@ Next, isolate Activity Stream telemetry alone with longer settling and reverse t
 [Telemetry alone](https://github.com/gooddog594-svg/firerust/actions/runs/50276414463) rejected. Verified v0.18.1 portable runtime, headless fresh profiles, BAAB after warmup, 30 s idle and 15 s tab settling. Mean private MiB fell from 420.05 to 418.40 idle but rose from 456.65 to 458.95 with eight extra tabs. CPU changes (2.655 → 2.575 and 0.625 → 0.550% of one core) were within trial variation. Logo and preference checks passed. No shipping change.
 
 Next, measure repeat portable startup and profile writes with an unchanged profile against v0.18.1. Check whether redundant writes can be skipped safely.
+
+## 18 December 2026, 11:36 London
+
+[Windows portable test](https://github.com/gooddog594-svg/firerust/actions/runs/50286942714) used identical verified v0.18.1 runtimes. After moving the folder with prefs.js missing, baseline exited 1. Candidate rendered a screenshot and Gecko regenerated prefs.js. Missing settings cannot be restored. Neither launcher changed prefs or marker timestamps across four warm version probes each (ABBA BAAB, median 85.5 vs 77 ms). These probes do not measure interactive startup.
+
+Next, validate both candidate packages with downloaded artifact hashes, JS/CSS and profile tests before considering release.
