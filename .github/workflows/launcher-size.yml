@@ -32,15 +32,16 @@ jobs:
             Write-Host "SIZE $v $((Get-Item "$v\FireRust-Portable.exe").Length)"
           }
           $i = 0
-          foreach ($v in 'stock','control','compact','stock','control','compact','compact','control','stock','control','compact','stock','stock','compact','control','compact','stock','control','control','stock','compact') {
+          $order = @('stock','control','compact') + (@('stock','control','compact','compact','control','stock','control','compact','stock','stock','compact','control','compact','stock','control','control','stock','compact') * 4)
+          foreach ($v in $order) {
             $i++
             $shot = "$PWD\$i.png"
             $argsList = '-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url
-            $watch = [Diagnostics.Stopwatch]::StartNew()
             $p = Start-Process "$PWD\$v\FireRust-Portable.exe" -ArgumentList $argsList -WindowStyle Hidden -PassThru
-            while (!(Test-Path $shot) -and !$p.HasExited -and $watch.ElapsedMilliseconds -lt 60000) { Start-Sleep -Milliseconds 10 }
-            $ms = $watch.ElapsedMilliseconds
-            if (!$p.WaitForExit(10000) -or $p.ExitCode) { throw 'Launch failed' }
+            if (!$p.WaitForExit(60000) -or $p.ExitCode) { throw 'Launch failed' }
+            # Compare timestamps from the same Windows clock, without polling.
+            $ms = [Math]::Round(((Get-Item $shot).CreationTimeUtc - $p.StartTime.ToUniversalTime()).TotalMilliseconds,3)
+            if ($ms -le 0) { throw 'Invalid file creation timestamp' }
             $img = [Drawing.Bitmap]::new($shot)
             try {
               if ($img.GetPixel(120,120).Name -ne 'ff126734') { throw 'Render mismatch' }
