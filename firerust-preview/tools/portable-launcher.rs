@@ -54,15 +54,17 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     let key = "user_pref(\"browser.startup.homepage\",";
     let setting = format!("{key} \"{url}\");");
     match prefs.lines().find(|line| line.starts_with(key)) {
-        Some(line) if line == format!("{key} \"about:blank\");")
-            || (profile == folder.join("profile") &&
-                fs::read_to_string(profile.join("firerust-home.txt")).is_ok_and(|old|
-                    line == format!("{key} \"{}\");", homepage_url(std::path::Path::new(&old))))) => {
+        Some(line) if line == format!("{key} \"about:blank\");") => {
             prefs = prefs.replacen(line, &setting, 1);
         }
         Some(_) => {}
         None => prefs.push_str(&format!("\n{setting}\n")),
     }
+    write_prefs(profile, &prefs)
+}
+
+fn write_prefs(profile: &std::path::Path, prefs: &str) -> io::Result<()> {
+    let path = profile.join("prefs.js");
     let temp = profile.join(format!("home-{}.tmp", process::id()));
     fs::write(&temp, prefs)?;
     fs::rename(temp, path)
@@ -116,8 +118,21 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         let location = folder.to_string_lossy();
         let previous = fs::read_to_string(&marker).unwrap_or_default();
         if previous != location {
-            initialize_homepage(folder, &profile)?;
-            fs::write(marker, location.as_bytes())?;
+            if previous.is_empty() {
+                initialize_homepage(folder, &profile)?;
+            } else {
+                // A move is not an installation. Only relocate the bundled URL.
+                let prefs = fs::read_to_string(profile.join("prefs.js"))?;
+                let setting = |url: String| format!("user_pref(\"browser.startup.homepage\", \"{url}\");");
+                let old = setting(homepage_url(std::path::Path::new(&previous)));
+                if prefs.lines().any(|line| line == old) {
+                    let updated = prefs.replacen(&old, &setting(homepage_url(folder)), 1);
+                    write_prefs(&profile, &updated)?;
+                }
+            }
+            let tmp = profile.join(format!("location-{}.tmp", process::id()));
+            fs::write(&tmp, location.as_bytes())?;
+            fs::rename(tmp, marker)?;
         }
     }
     if installed && arguments.len() == 1 && arguments[0] == "--initialize-homepage" {
