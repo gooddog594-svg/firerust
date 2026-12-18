@@ -125,3 +125,9 @@ Next, test portable startup recovery when both the marker and prefs.js are missi
 [Portable recovery ABBA](https://github.com/gooddog594-svg/firerust/actions/runs/50398438192) used the same verified v0.18.2 runtime. With initial prefs and marker missing, stock failed twice. Candidate rendered twice, seeded the logo URL and preserved the test file. Both subsequent launches after removing prefs and marker again passed. This recovers startup only, not lost settings or the full packaged defaults.
 
 Next, provide a clean fallback copy of the shipped defaults for incomplete profiles and verify full preference parity without replacing surviving user choices.
+
+## 18 December 2026, 22:42 London
+
+[Embedded defaults](https://github.com/gooddog594-svg/firerust/actions/runs/50403350336) restored byte-identical initial preferences on the verified 0.18.2 runtime, preserved a custom preference and passed four recovery launches. Stock failed twice. [Full package build](https://github.com/gooddog594-svg/firerust/actions/runs/50403514804) was cancelled during Inno Setup. No release.
+
+Next, verify the packaged launcher and both downloads before further tuning.
