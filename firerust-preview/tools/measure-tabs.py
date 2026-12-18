@@ -172,7 +172,7 @@ def measure_images(url, baseline, profile, warmup=False):
             """)
         if limited:
             browser.get((package / "home/home.html").as_uri())
-            time.sleep(60 if warmup else 12)
+            time.sleep(60 if warmup else 30)
             idle, idlecpu = sample_window(root, 10)
             print(f"{cap=} {idle=:.1f} {idlecpu=:.2f}", flush=True)
         for i in range(8 if limited else 12):
@@ -184,6 +184,9 @@ def measure_images(url, baseline, profile, warmup=False):
         time.sleep(5)
         early, cpu1 = sample_window(root, 8)
         late, cpu2 = sample_window(root, 12)
+        if limited:
+            sustained, sustained_cpu = sample_window(root, 30)
+            print(f"{cap=} {sustained=:.1f} {sustained_cpu=:.2f}", flush=True)
         _, before_switch = sample(root)
         delays = []
         for tab in tabs:
