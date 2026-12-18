@@ -204,12 +204,17 @@ def measure_feeds(profile, baseline, warmup=False):
     prefix = "browser.newtabpage.activity-stream."
     names = [prefix + name for name in ("feeds.system.topsites", "feeds.system.topstories",
                                         "feeds.system.highlights", "feeds.telemetry", "telemetry")]
+    isolated = os.getenv("FIRERUST_FEEDS") == "telemetry"
+    if isolated:
+        names = [prefix + "telemetry"]
     if not baseline:
         for key in names:
             options.set_preference(key, False)
     with webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"])) as driver:
         root = psutil.Process(driver.capabilities["moz:processID"])
         driver.get((package / "home/home.html").as_uri())
+        if isolated:
+            time.sleep(30)
         with driver.context("chrome"):
             values = driver.execute_script("""
                 return arguments[0].map(k => Services.prefs.getPrefType(k) === 128
@@ -217,7 +222,8 @@ def measure_feeds(profile, baseline, warmup=False):
             """, names)
             if not baseline:
                 assert values == [False] * len(names)
-        time.sleep(12)
+        if not isolated:
+            time.sleep(12)
         idle, idle_cpu = sample_window(root, 20)
         for i in range(8):
             handles = set(driver.window_handles)
@@ -225,7 +231,7 @@ def measure_feeds(profile, baseline, warmup=False):
                 driver.execute_script("gBrowser.selectedTab = gBrowser.addTrustedTab('about:newtab');")
             opened = WebDriverWait(driver, 10).until(lambda d: set(d.window_handles) - handles)
             driver.switch_to.window(opened.pop())
-        time.sleep(5)
+        time.sleep(15 if isolated else 5)
         assert driver.execute_script("return document.scripts.length === 0 && getComputedStyle(document.documentElement,'::before').backgroundImage.includes('gradient')")
         tabs, tabs_cpu = sample_window(root, 20)
         label = "WARMUP" if warmup else "RESULT"
@@ -233,7 +239,10 @@ def measure_feeds(profile, baseline, warmup=False):
 
 
 if os.getenv("FIRERUST_FEEDS"):
-    for index, baseline in enumerate([True, True, False, False, True]):
+    order = [True, True, False, False, True]
+    if os.getenv("FIRERUST_FEEDS") == "telemetry":
+        order = [True, False, True, True, False]
+    for index, baseline in enumerate(order):
         with tempfile.TemporaryDirectory() as profile:
             measure_feeds(Path(profile), baseline, index == 0)
     raise SystemExit(0)
