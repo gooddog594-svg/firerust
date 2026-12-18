@@ -89,3 +89,9 @@ Next, retest the exact windows-x64 artifact after moving an active portable prof
 [Visible startup test](https://github.com/gooddog594-svg/firerust/actions/runs/50346261568) rejected high priority synchronous logo decoding. Median time to visible orange pixels in the foreground Gecko window rose from 1382.5 to 1421.5 ms (+2.8%). Same SHA-256 verified v0.18.2 portable runtime and reused profile, two warmups then ABBA BAAB. Screen sampling estimates logo paint, not input readiness. Production unchanged.
 
 Next, compare a losslessly optimised PNG with identical decoded pixels using the same test and reversed order.
+
+## 18 December 2026, 18:10 London
+
+[Windows logo test](https://github.com/gooddog594-svg/firerust/actions/runs/50357226266) rejected lossless PNG re-encoding. Identical RGBA pixels cost 14,437 bytes versus 13,513 stock. Median visible logo time was 1,001.5 versus 996 ms on the same verified v0.18.2 runtime and reused profile (two warmups, eight measured launches each). No shipping change.
+
+Next, measure idle process memory and CPU after startup on reused profiles with and without speculative connections. Verify the preference is active before testing.
