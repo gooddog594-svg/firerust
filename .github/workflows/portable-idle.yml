@@ -20,22 +20,28 @@ jobs:
           [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
           rustc --edition=2021 -D warnings -O launcher.rs -o candidate.exe
           if ($LASTEXITCODE) { throw 'Compilation failed' }
+          $code = Get-Content launcher.rs -Raw
+          $control = $code.Replace('if !desktop {','if true {')
+          if ($control -eq $code) { throw 'Missing flag switch' }
+          Set-Content control.rs $control
+          rustc --edition=2021 -D warnings -O control.rs -o control.exe
+          if ($LASTEXITCODE) { throw 'Control failed' }
           Expand-Archive FireRust-Portable-x64.zip source
           $env:MOZ_HEADLESS = '1'
           $i = 0
-          foreach ($variant in 'baseline','candidate','candidate','baseline') {
+          foreach ($variant in 'baseline','control','candidate','candidate','control','baseline','candidate','control','control','candidate') {
             $i++
             $dir = "$PWD\run$i"
             Copy-Item source\FireRust $dir -Recurse
             $exe = "$dir\FireRust-Portable.exe"
-            if ($variant -eq 'candidate') { Copy-Item candidate.exe $exe }
+            if ($variant -ne 'baseline') { Copy-Item "$variant.exe" $exe }
             $p = Start-Process $exe -WindowStyle Hidden -PassThru
             Start-Sleep -Seconds 12
             $samples = foreach ($n in 1..5) {
               $gecko = @(Get-Process -Name firefox -ErrorAction SilentlyContinue | Where-Object Path -eq "$dir\runtime\firefox.exe")
               if ($gecko.Count -lt 2) { throw 'Gecko did not stay up' }
               $launcher = if ($p.HasExited) { 0 } else { $p.Refresh(); $p.PrivateMemorySize64 }
-              if (($variant -eq 'candidate') -ne $p.HasExited) { throw 'Unexpected launcher state' }
+              if (($variant -ne 'baseline') -ne $p.HasExited) { throw 'Unexpected launcher state' }
               $bytes = ($gecko | Measure-Object PrivateMemorySize64 -Sum).Sum + $launcher
               [Math]::Round($bytes/1MB,2)
               Start-Sleep -Seconds 2
@@ -50,3 +56,18 @@ jobs:
           $shot = "$PWD\probe.png"
           $p = Start-Process "$PWD\run3\FireRust-Portable.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
           if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw 'CLI failed' }
+
+          $profile = "$PWD\run3\profile"
+          foreach ($bad in 'empty','invalid') {
+            $prefs = Get-Content "$profile\prefs.js" -Raw
+            $prefs -replace '(?m)^user_pref\("browser.startup.homepage",.*$', 'user_pref("browser.startup.homepage", "about:blank");' | Set-Content "$profile\prefs.js"
+            $marker = "$profile\firerust-home.txt"
+            [IO.File]::WriteAllBytes($marker,[byte[]]@())
+            if ($bad -eq 'invalid') { [IO.File]::WriteAllBytes($marker,[byte[]]@(255)) }
+            $shot = "$PWD\$bad.png"
+            $p = Start-Process "$PWD\run3\FireRust-Portable.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
+            if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw 'Recovery launch failed' }
+            if (!(Select-String -Path "$profile\prefs.js" -SimpleMatch 'user_pref("browser.startup.homepage", "about:blank");')) { throw 'Preference reset' }
+            if (!(Get-Content $marker -Raw).EndsWith('run3')) { throw 'Marker not repaired' }
+            Write-Host "PASS $bad marker"
+          }
