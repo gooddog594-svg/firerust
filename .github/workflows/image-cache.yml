@@ -22,5 +22,6 @@ jobs:
           python -m pip install --quiet selenium psutil==6.1.1
           if ($LASTEXITCODE) { throw 'Driver dependencies failed' }
           $env:FIRERUST_IMAGES = '1'
+          $env:FIRERUST_REVERSE = '1'
           python measure-tabs.py
           if ($LASTEXITCODE) { throw 'Image comparison failed' }
