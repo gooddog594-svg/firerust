@@ -20,7 +20,7 @@ jobs:
               [IO.File]::WriteAllBytes((Join-Path $PWD (Split-Path $file -Leaf)), [Convert]::FromBase64String($_))
             }
           }
-          rustc --edition=2021 -D warnings -C opt-level=s -C lto=fat -C codegen-units=1 -C strip=symbols -o FireRust.exe portable-launcher.rs
+          rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Rust compilation failed' }
           (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
           curl.exe -fsSL --retry 3 'https://archive.mozilla.org/pub/firefox/releases/162.0/win64/en-GB/Firefox%20Setup%20162.0.exe' -o MozillaSetup.exe
