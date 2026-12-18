@@ -79,3 +79,7 @@ Next, validate both candidate packages with downloaded artifact hashes, JS/CSS a
 [Windows 0.18.2 candidate](https://github.com/gooddog594-svg/firerust/actions/runs/50296598712) at f634cebb5680fc9bc21cab64af93730e39023fac passed after switching to a bounded, run-specific artifact download. Both downloaded packages matched SHA256SUMS.txt (manifest SHA256 215181E785D5587A8717C36D515166345E2A038C08957C334CEBF00C8679F251). Launch, JS/CSS, profile isolation, upgrade and desktop launcher checks passed. No release yet.
 
 Next, retest the exact windows-x64 artifact after moving an active portable profile. Reuse these bytes for any release after confirming the hashes again.
+
+## 18 December 2026, 14:12 London
+
+[Six Windows launches](https://github.com/gooddog594-svg/firerust/actions/runs/50306426720) with identical xul.dll confirmed both packages followed the logo URL through spaces and a hash character. Only 0.18.2 retained about:blank on the second move. [Published v0.18.2-preview.1](https://github.com/gooddog594-svg/firerust/releases/tag/v0.18.2-preview.1) after [downloaded draft hashes passed](https://github.com/gooddog594-svg/firerust/actions/runs/50312638753). Future experiment, measure interactive first paint on reused profiles. No further builds in this window.
