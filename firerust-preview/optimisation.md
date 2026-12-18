@@ -37,3 +37,9 @@ Next, test smaller Rust launcher binaries with identical functionality using rel
 [Launcher comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50232329303) used the verified 0.18.1 runtime, one warmup and six balanced headless screenshots per build. Stock, same-source control and compact Rust launchers measured 271360, 271872 and 249344 bytes. Median time to screenshot file appearance was 423, 425 and 429 ms with 10 ms polling. All JS/CSS pixel checks passed. LTO saved 22 KiB vs control, with no established startup gain. [Both package tests](https://github.com/gooddog594-svg/firerust/actions/runs/50232487681) passed using the compact flags in firerust-optimise.yml. Release flags remain unchanged.
 
 Next, repeat with higher resolution and more trials before adopting compact flags. Reject if slowdown repeats.
+
+## 18 December 2026, 06:39 London
+
+[72 warm launches](https://github.com/gooddog594-svg/firerust/actions/runs/50240700250) used Windows process start and screenshot creation timestamps with JS/CSS pixel checks. Median stock, control and compact times were 425.6, 427.5 and 429.7 ms. Compact lost 16 of 24 matched comparisons to control. Rejected the 22 KiB tradeoff. [Restored package checks](https://github.com/gooddog594-svg/firerust/actions/runs/50240984986) passed. This measures headless output, not interactive readiness.
+
+Next, test missing portable marker recovery with an existing profile and an explicit blank homepage. Distinguish an existing profile from a fresh extraction without modifying user choices.
