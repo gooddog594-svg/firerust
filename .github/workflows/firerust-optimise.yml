@@ -274,6 +274,38 @@ jobs:
           }
           if ((Get-FileHash $installedPrefs).Hash -ne $prior) { throw 'Portable modified installed profile' }
           if (!(Test-Path "$portable\profile\places.sqlite")) { throw 'Portable profile not used' }
+          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
+          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '6c2fdc586e125a399f942d9e13062b169e56eb7f548d3bd7914672779ff01afd') { throw 'Baseline mismatch' }
+          $runtimeHash = (Get-FileHash "$app\runtime\xul.dll").Hash
+          $original = Get-Content $installedPrefs -Raw
+          foreach ($case in 'stock','blank','custom') {
+            $choice = if ($case -eq 'custom') { 'https://example.invalid/custom' } else { 'about:blank' }
+            $inputPrefs = $original -replace '(?m)^user_pref\("browser\.startup\.homepage",.* "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $installedPrefs)) { throw 'Uninstall failed' }
+      - name: Check portable launcher exits while real Gecko continues
+        shell: pwsh
+        run: |
+          $env:MOZ_HEADLESS = '1'
+          $root = (Resolve-Path 'Extracted package\FireRust').Path
+          $p = Start-Process "$root\FireRust-Portable.exe" -PassThru -WindowStyle Hidden
+          if (!$p.WaitForExit(10000) -or $p.ExitCode) { throw 'Resident portable launcher' }
+          Start-Sleep -Seconds 8
+          $live = @(Get-Process -Name firefox -ErrorAction SilentlyContinue | Where-Object Path -eq "$root\runtime\firefox.exe")
+          if (!$live.Count) { throw 'Portable Gecko exited early' }
+          Write-Host "PASS portable launcher exited, Gecko running ($($live.Count) processes)"
+          $live | Stop-Process -ErrorAction SilentlyContinue
+, ('user_pref("browser.startup.homepage", "' + $choice + '");')
+            if (!$inputPrefs.Contains('"' + $choice + '"')) { throw 'Missing fixture preference' }
+            Set-Content $installedPrefs $inputPrefs -Encoding utf8NoBOM
+            $before = (Get-FileHash $installedPrefs).Hash
+            $installer = if ($case -eq 'stock') { '.\FireRust-Setup-x64.exe' } else { '.\output\FireRust-Setup-x64.exe' }
+            $upgrade = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($upgrade.ExitCode -or (Get-FileHash "$app\runtime\xul.dll").Hash -ne $runtimeHash) { throw 'Upgrade failed' }
+            $same = (Get-FileHash $installedPrefs).Hash -eq $before
+            $actual = (Select-String -LiteralPath $installedPrefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
+            Write-Host "UPGRADE $case unchanged=$same homepage=$actual"
+            if ($case -ne 'stock' -and (!$same -or $actual -ne $choice)) { throw 'Upgrade mutated preferences' }
+          }
           $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
           if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $installedPrefs)) { throw 'Uninstall failed' }
       - name: Check portable launcher exits while real Gecko continues
