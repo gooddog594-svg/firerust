@@ -25,7 +25,8 @@ jobs:
           [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
           Expand-Archive FireRust-Portable-x64.zip A
           Copy-Item A B -Recurse
-          rustc --edition=2021 -D warnings -C opt-level=s -o B/FireRust/FireRust-Portable.exe launcher.rs
+          Copy-Item A/FireRust/profile/prefs.js prefs.js
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o B/FireRust/FireRust-Portable.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
           function Invoke-Probe($root,$params) {
             $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -34,6 +35,15 @@ jobs:
             Write-Host "$root exit=$($proc.ExitCode) elapsed=$($timer.ElapsedMilliseconds)ms"
             return $proc.ExitCode
           }
+          $dir = 'B/FireRust/profile'
+          if ((Invoke-Probe 'B/FireRust' '-headless -version')) { throw 'normal launch' }
+          $normal = (Get-FileHash "$dir/prefs.js").Hash
+          Remove-Item "$dir/prefs.js","$dir/firerust-home.txt"
+          if ((Invoke-Probe 'B/FireRust' '-headless -version') -or (Get-FileHash "$dir/prefs.js").Hash -ne $normal) { throw 'recovery differs' }
+          Add-Content "$dir/prefs.js" 'user_pref("firerust.test.custom", true);'
+          $custom = (Get-FileHash "$dir/prefs.js").Hash
+          if ((Invoke-Probe 'B/FireRust' '-headless -version') -or (Get-FileHash "$dir/prefs.js").Hash -ne $custom) { throw 'custom prefs overwritten' }
+          Write-Host 'PASS identical defaults and unchanged custom profile'
           foreach ($id in 'A','B','B','A') {
             $root = "$id/FireRust"
             $dir = "$root/profile"
