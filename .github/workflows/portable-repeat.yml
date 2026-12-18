@@ -1,0 +1,50 @@
+name: Portable repeat and missing prefs
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/portable-repeat.yml']
+permissions:
+  contents: read
+concurrency: firerust-portable-repeat
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.18.1-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '883cacbbab3ec0e33e150e0d30804a0a7e758ff12930b1ef3b61d79982775ba4') { throw 'Baseline mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          Expand-Archive FireRust-Portable-x64.zip A
+          Copy-Item A B -Recurse
+          rustc --edition=2021 -D warnings -C opt-level=s -o B/FireRust/FireRust-Portable.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'compile' }
+          function Invoke-Probe($root,$params) {
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $proc = Start-Process "$root/FireRust-Portable.exe" -ArgumentList $params -PassThru
+            if (!$proc.WaitForExit(45000)) { throw 'timeout' }
+            Write-Host "$root exit=$($proc.ExitCode) elapsed=$($timer.ElapsedMilliseconds)ms"
+            return $proc.ExitCode
+          }
+          foreach ($id in 'A','B') {
+            if ((Invoke-Probe "$id/FireRust" '-headless -version') -ne 0) { throw 'warmup' }
+          }
+          foreach ($id in 'A','B','B','A','B','A','A','B') {
+            $root = "$id/FireRust"
+            $files = "$root/profile/prefs.js","$root/profile/firerust-home.txt"
+            $before = (Get-Item $files).LastWriteTimeUtc.Ticks -join ','
+            if ((Invoke-Probe $root '-headless -version') -ne 0) { throw 'repeat' }
+            if ($before -ne ((Get-Item $files).LastWriteTimeUtc.Ticks -join ',')) { throw 'unexpected rewrite' }
+          }
+          foreach ($id in 'A','B') {
+            $root = "$id/Moved"
+            Rename-Item "$id/FireRust" Moved
+            Rename-Item "$root/profile/prefs.js" saved.js
+            $out = "$PWD/$id.png"
+            $code = Invoke-Probe $root "-headless -screenshot `"$out`" about:blank"
+            if ($id -eq 'B' -and ($code -ne 0 -or !(Test-Path $out) -or !(Test-Path "$root/profile/prefs.js"))) { throw 'recovery failed' }
+          }
