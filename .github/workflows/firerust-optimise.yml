@@ -280,21 +280,7 @@ jobs:
           $original = Get-Content $installedPrefs -Raw
           foreach ($case in 'stock','blank','custom') {
             $choice = if ($case -eq 'custom') { 'https://example.invalid/custom' } else { 'about:blank' }
-            $inputPrefs = $original -replace '(?m)^user_pref\("browser\.startup\.homepage",.* "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
-          if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $installedPrefs)) { throw 'Uninstall failed' }
-      - name: Check portable launcher exits while real Gecko continues
-        shell: pwsh
-        run: |
-          $env:MOZ_HEADLESS = '1'
-          $root = (Resolve-Path 'Extracted package\FireRust').Path
-          $p = Start-Process "$root\FireRust-Portable.exe" -PassThru -WindowStyle Hidden
-          if (!$p.WaitForExit(10000) -or $p.ExitCode) { throw 'Resident portable launcher' }
-          Start-Sleep -Seconds 8
-          $live = @(Get-Process -Name firefox -ErrorAction SilentlyContinue | Where-Object Path -eq "$root\runtime\firefox.exe")
-          if (!$live.Count) { throw 'Portable Gecko exited early' }
-          Write-Host "PASS portable launcher exited, Gecko running ($($live.Count) processes)"
-          $live | Stop-Process -ErrorAction SilentlyContinue
-, ('user_pref("browser.startup.homepage", "' + $choice + '");')
+            $inputPrefs = $original -replace '(?m)^user_pref\("browser\.startup\.homepage",.*$', ('user_pref("browser.startup.homepage", "' + $choice + '");')
             if (!$inputPrefs.Contains('"' + $choice + '"')) { throw 'Missing fixture preference' }
             Set-Content $installedPrefs $inputPrefs -Encoding utf8NoBOM
             $before = (Get-FileHash $installedPrefs).Hash
