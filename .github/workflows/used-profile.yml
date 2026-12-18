@@ -29,7 +29,9 @@ jobs:
           function Render($root) {
             $shot = Join-Path $PWD "$([guid]::NewGuid()).png"
             $p = Start-Process "$root/FireRust-Portable.exe" -ArgumentList ('-headless -screenshot "{0}" about:blank' -f $shot) -PassThru
-            if (!$p.WaitForExit(45000) -or $p.ExitCode -or !(Test-Path $shot) -or !(Test-Path "$root/profile/places.sqlite")) { throw 'Launch' }
+            if (!$p.WaitForExit(45000)) { throw 'timeout' }
+            Write-Host "$root exit=$($p.ExitCode) shot=$(Test-Path $shot) db=$(Test-Path "$root/profile/places.sqlite")"
+            if ( $p.ExitCode -or !(Test-Path $shot) -or !(Test-Path "$root/profile/places.sqlite")) { throw "Launch $root" }
           }
           foreach ($id in 'A','B') {
             Render "$id/FireRust"
