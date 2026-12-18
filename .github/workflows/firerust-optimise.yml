@@ -5,6 +5,7 @@ on:
     paths: ['.github/workflows/firerust-optimise.yml']
 permissions:
   contents: read
+  actions: read
 concurrency: firerust-windows-optimise
 jobs:
   desktop:
@@ -91,10 +92,18 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: output
+      - name: Fetch exact run artifact with bounded retries
+        shell: pwsh
+        run: |
+          foreach ($attempt in 1..5) {
+            gh run download $env:GITHUB_RUN_ID -R $env:GITHUB_REPOSITORY -n windows-x64 -D "fetch-$attempt"
+            if (!$LASTEXITCODE) {
+              Rename-Item "fetch-$attempt" output
+              break
+            }
+            Start-Sleep -Seconds 10
+          }
+          if (!(Test-Path output)) { throw 'Artifact unavailable' }
       - name: Verify downloaded packages before execution
         shell: pwsh
         run: |
