@@ -140,7 +140,7 @@ def measure(url, baseline, profile):
         assert browser.current_url == url + "busy/0"
 
 
-def measure_images(url, baseline, profile):
+def measure_images(url, baseline, profile, warmup=False):
     import shutil
     package = Path("source/FireRust").resolve()
     shutil.copytree(package / "profile", profile, dirs_exist_ok=True)
@@ -173,21 +173,33 @@ def measure_images(url, baseline, profile):
         time.sleep(5)
         early, cpu1 = sample_window(root, 8)
         late, cpu2 = sample_window(root, 12)
+        _, before_switch = sample(root)
         delays = []
         for tab in tabs:
             start = time.monotonic()
             browser.switch_to.window(tab)
             decode()
             delays.append((time.monotonic() - start) * 1000)
-        print(f"RESULT {expiry=} early={early:.1f} late={late:.1f} "
+        _, after_switch = sample(root)
+        switch_cpu_ms = 1000 * sum(max(0, value - before_switch.get(key, 0))
+                                   for key, value in after_switch.items())
+        label = "WARMUP" if warmup else "RESULT"
+        print(f"{label} {expiry=} switchCPUms={switch_cpu_ms:.1f} early={early:.1f} late={late:.1f} "
               f"cpu={0.4*cpu1+0.6*cpu2:.2f} returnMs={statistics.median(delays):.1f} "
               f"maxMs={max(delays):.1f}", flush=True)
 
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    for baseline in [True, False, False, True]:
+    url = f"http://127.0.0.1:{server.server_port}/"
+    order = [True, False, False, True]
+    if os.getenv("FIRERUST_IMAGES"):
+        with tempfile.TemporaryDirectory() as profile:
+            measure_images(url, True, Path(profile), warmup=True)
+        if os.getenv("FIRERUST_REVERSE"):
+            order = [not value for value in order]
+    for baseline in order:
         with tempfile.TemporaryDirectory() as profile:
             trial = measure_images if os.getenv("FIRERUST_IMAGES") else measure
-            trial(f"http://127.0.0.1:{server.server_port}/", baseline, Path(profile))
+            trial(url, baseline, Path(profile))
     server.shutdown()
