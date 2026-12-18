@@ -135,7 +135,12 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                 }
             } else {
                 // A move is not an installation. Only relocate the bundled URL.
-                let prefs = fs::read_to_string(profile.join("prefs.js"))?;
+                let prefs = match fs::read_to_string(profile.join("prefs.js")) {
+                    Ok(value) => value,
+                    // Gecko can regenerate missing prefs. Never seed a moved profile.
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+                    Err(error) => return Err(error),
+                };
                 let setting = |url: String| format!("user_pref(\"browser.startup.homepage\", \"{url}\");");
                 let old = setting(homepage_url(std::path::Path::new(&previous)));
                 if prefs.lines().any(|line| line == old) {
