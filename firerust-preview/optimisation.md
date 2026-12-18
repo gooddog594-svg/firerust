@@ -31,3 +31,9 @@ Next, repeat in reversed order with a warmup and separate switch CPU measurement
 [Warm BAAB retest](https://github.com/gooddog594-svg/firerust/actions/runs/50225810080) excluded one warmup and measured CPU separately over 12 tab returns. Stock 10 s vs 3 s had early private memory 519.45 vs 519.30 MiB, median return 46.5 vs 47 ms and total switch CPU 617 vs 758 ms (two trials each). Stock late memory varied from 474.4 to 586.0 MiB and idle CPU from 6.08 to 15.12% of one core. The apparent average saving depends on a single high sample. Reject shorter expiry and keep 10 s.
 
 Next, test smaller Rust launcher binaries with identical functionality using release compiler settings. Compare size and repeated startup to first rendered local page against the verified portable package.
+
+## 18 December 2026, 05:33 London
+
+[Launcher comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50232329303) used the verified 0.18.1 runtime, one warmup and six balanced headless screenshots per build. Stock, same-source control and compact Rust launchers measured 271360, 271872 and 249344 bytes. Median time to screenshot file appearance was 423, 425 and 429 ms with 10 ms polling. All JS/CSS pixel checks passed. LTO saved 22 KiB vs control, with no established startup gain. [Both package tests](https://github.com/gooddog594-svg/firerust/actions/runs/50232487681) passed using the compact flags in firerust-optimise.yml. Release flags remain unchanged.
+
+Next, repeat with higher resolution and more trials before adopting compact flags. Reject if slowdown repeats.
