@@ -73,3 +73,9 @@ Next, measure repeat portable startup and profile writes with an unchanged profi
 [Windows portable test](https://github.com/gooddog594-svg/firerust/actions/runs/50286942714) used identical verified v0.18.1 runtimes. After moving the folder with prefs.js missing, baseline exited 1. Candidate rendered a screenshot and Gecko regenerated prefs.js. Missing settings cannot be restored. Neither launcher changed prefs or marker timestamps across four warm version probes each (ABBA BAAB, median 85.5 vs 77 ms). These probes do not measure interactive startup.
 
 Next, validate both candidate packages with downloaded artifact hashes, JS/CSS and profile tests before considering release.
+
+## 18 December 2026, 12:41 London
+
+[Windows 0.18.2 candidate](https://github.com/gooddog594-svg/firerust/actions/runs/50296598712) at f634cebb5680fc9bc21cab64af93730e39023fac passed after switching to a bounded, run-specific artifact download. Both downloaded packages matched SHA256SUMS.txt (manifest SHA256 215181E785D5587A8717C36D515166345E2A038C08957C334CEBF00C8679F251). Launch, JS/CSS, profile isolation, upgrade and desktop launcher checks passed. No release yet.
+
+Next, retest the exact windows-x64 artifact after moving an active portable profile. Reuse these bytes for any release after confirming the hashes again.
