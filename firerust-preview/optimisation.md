@@ -16,4 +16,6 @@ Next, isolate the wait flag against 72f38d6 with the same compiler flags and rep
 
 [Ten Windows trials](https://github.com/gooddog594-svg/firerust/actions/runs/50209953912) on the verified v0.18.1 ZIP averaged 437.05 MiB stock (2), 431.04 MiB with wait (4), 430.07 MiB without (4). The flag comparison split two wins each across adjacent pairs. Reverted flag removal. Only the roughly 1 MiB launcher saving is consistent. Both empty and invalid UTF-8 location markers recovered while preserving about:blank. A missing marker still denotes first use.
 
-Next, replace the historical wait switch in portable-idle.yml before rerunning it. Test multi-tab image memory with decoded images and measured return-to-tab latency.
+[Restored suite](https://github.com/gooddog594-svg/firerust/actions/runs/50210793555) passed recovery and CLI checks. Stock 436.14 vs candidate 440.63 MiB (two trials each) contradicts the initial total-memory gain. No reliable whole-browser reduction.
+
+Next, test multi-tab image memory with decoded images and measured return-to-tab latency.
