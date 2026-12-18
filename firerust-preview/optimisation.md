@@ -119,3 +119,9 @@ Next, repeat with longer settling and a 96 MiB limit to check sustained memory a
 [96 MiB image cache](https://github.com/gooddog594-svg/firerust/actions/runs/50388735237) rejected on verified v0.18.2. Four headless trials per arm, ABBA BAAB, fresh profiles. Median eight-tab private memory during seconds 25–55 barely changed (472.45 → 471.50 MiB), CPU rose from 0.21 to 0.415% of one core and homepage idle memory rose from 436.2 to 444.35 MiB. Median revisit time improved from 42.75 to 39.25 ms. Defaults unchanged.
 
 Next, test portable startup recovery when both the marker and prefs.js are missing, preserving surviving profile data.
+
+## 18 December 2026, 22:08 London
+
+[Portable recovery ABBA](https://github.com/gooddog594-svg/firerust/actions/runs/50398438192) used the same verified v0.18.2 runtime. With initial prefs and marker missing, stock failed twice. Candidate rendered twice, seeded the logo URL and preserved the test file. Both subsequent launches after removing prefs and marker again passed. This recovers startup only, not lost settings or the full packaged defaults.
+
+Next, provide a clean fallback copy of the shipped defaults for incomplete profiles and verify full preference parity without replacing surviving user choices.
