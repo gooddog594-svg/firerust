@@ -24,7 +24,7 @@ jobs:
           $url = ([uri](Resolve-Path probe.html).Path).AbsoluteUri
           foreach ($variant in 'baseline','candidate') {
             Expand-Archive FireRust-Portable-x64.zip $variant
-            $dir = "$PWD/$variant/FireRust"
+            $dir = "$PWD\$variant\FireRust"
             if ($variant -eq 'candidate') { Copy-Item candidate.exe "$dir/FireRust-Portable.exe" }
             foreach ($stage in 'first','relocated','custom') {
               if ($stage -ne 'first') {
@@ -34,9 +34,9 @@ jobs:
                   $settings | Set-Content "$dir/profile/prefs.js" -Encoding utf8NoBOM
                 }
                 Rename-Item -LiteralPath $dir -NewName "$stage folder"
-                $dir = "$PWD/$variant/$stage folder"
+                $dir = "$PWD\$variant\$stage folder"
               }
-              $shot = "$PWD/$variant-$stage.png"
+              $shot = "$PWD\$variant-$stage.png"
               $p = Start-Process "$dir/FireRust-Portable.exe" -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
               if (!$p.WaitForExit(60000) -or $p.ExitCode -or !(Test-Path $shot)) { throw "Launch failed $variant $stage exit=$($p.ExitCode) shot=$(Test-Path $shot)" }
               $home = (Select-String -Path "$dir/profile/prefs.js" -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
