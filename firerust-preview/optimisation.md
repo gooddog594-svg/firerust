@@ -131,3 +131,9 @@ Next, provide a clean fallback copy of the shipped defaults for incomplete profi
 [Embedded defaults](https://github.com/gooddog594-svg/firerust/actions/runs/50403350336) restored byte-identical initial preferences on the verified 0.18.2 runtime, preserved a custom preference and passed four recovery launches. Stock failed twice. [Full package build](https://github.com/gooddog594-svg/firerust/actions/runs/50403514804) was cancelled during Inno Setup. No release.
 
 Next, verify the packaged launcher and both downloads before further tuning.
+
+## 18 December 2026, 23:08 London
+
+[Downloaded Windows packages](https://github.com/gooddog594-svg/firerust/actions/runs/50406753317) passed SHA-256, launch, JS/CSS, profile and upgrade checks using v0.18.2 as the installer baseline. The new ZIP recovery check produced identical preference hashes on two clean and two missing-file launches. This verifies defaults only. No release.
+
+Next, compare visible logo startup on reused profiles with the packaged recovery launcher versus v0.18.2, checking identical runtime hashes.
