@@ -1,7 +1,7 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.18.1
+AppVersion=0.18.2
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
