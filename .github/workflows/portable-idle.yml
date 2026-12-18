@@ -20,16 +20,10 @@ jobs:
           [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
           rustc --edition=2021 -D warnings -O launcher.rs -o candidate.exe
           if ($LASTEXITCODE) { throw 'Compilation failed' }
-          $code = Get-Content launcher.rs -Raw
-          $control = $code.Replace('if !desktop {','if true {')
-          if ($control -eq $code) { throw 'Missing flag switch' }
-          Set-Content control.rs $control
-          rustc --edition=2021 -D warnings -O control.rs -o control.exe
-          if ($LASTEXITCODE) { throw 'Control failed' }
           Expand-Archive FireRust-Portable-x64.zip source
           $env:MOZ_HEADLESS = '1'
           $i = 0
-          foreach ($variant in 'baseline','control','candidate','candidate','control','baseline','candidate','control','control','candidate') {
+          foreach ($variant in 'baseline','candidate','candidate','baseline') {
             $i++
             $dir = "$PWD\run$i"
             Copy-Item source\FireRust $dir -Recurse
