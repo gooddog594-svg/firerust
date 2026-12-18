@@ -33,7 +33,7 @@ jobs:
                   $settings = $settings -replace '(?m)^user_pref\("browser.startup.homepage",.*$', 'user_pref("browser.startup.homepage", "about:blank");'
                   $settings | Set-Content "$dir/profile/prefs.js" -Encoding utf8NoBOM
                 }
-                Rename-Item -LiteralPath $dir -NewName "$stage folder"
+                Copy-Item -LiteralPath $dir -Destination "$PWD\$variant\$stage folder" -Recurse
                 $dir = "$PWD\$variant\$stage folder"
               }
               $shot = "$PWD\$variant-$stage.png"
