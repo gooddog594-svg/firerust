@@ -28,7 +28,15 @@ fn homepage_url(folder: &std::path::Path) -> String {
 fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> io::Result<()> {
     let url = homepage_url(folder);
     let path = profile.join("prefs.js");
-    let mut prefs = fs::read_to_string(&path)?;
+    let mut prefs = match fs::read_to_string(&path) {
+        Ok(value) => value,
+        // An incomplete portable extraction may lack the initial prefs file.
+        // Keep installed profiles and unreadable files on the error path.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && profile == folder.join("profile") => {
+            String::new()
+        }
+        Err(e) => return Err(e),
+    };
     prefs = prefs.replace(
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 300000);"#,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 60000);"#,
