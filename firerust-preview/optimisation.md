@@ -101,3 +101,9 @@ Next, measure idle process memory and CPU after startup on reused profiles with 
 Speculative URL bar and Places connections already disabled. [Foreground Windows trial](https://github.com/gooddog594-svg/firerust/actions/runs/50368374102) tested a 5 s SpiderMonkey compaction delay against 15 s on verified v0.18.2, reused profile, ABBA BAAB. Median private memory 411.84 → 412.96 MiB, visible logo 951.5 → 899.5 ms with a 3539 ms candidate outlier. CPU at 20–40 s fell from 0.780 to 0.156% of one core but work could simply move earlier. No change accepted.
 
 Next, measure cumulative CPU from launch through 60 s with reversed ordering and include early memory peaks.
+
+## 18 December 2026, 20:10 London
+
+[First-minute Windows test](https://github.com/gooddog594-svg/firerust/actions/runs/50377426213) rejected the 5 s compaction delay. On verified v0.18.2 with a reused profile (BAAB ABBA), median observed Gecko CPU rose from 2.071 to 2.094 s despite faster logo paint (751 → 726 ms) and lower private memory (early sampled peak 540 → 528 MiB, late 401 → 394 MiB). First pair had extreme values including 15.938 CPU seconds for the candidate. Sampling after paint misses short-lived processes. Keep 15 s.
+
+Next, use full-minute warmups before comparing idle and eight-tab memory with a smaller decoded image cache on image-heavy local pages. Check tab revisit latency.
