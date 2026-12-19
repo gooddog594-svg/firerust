@@ -69,13 +69,14 @@ jobs:
               if n>=2:
                   old=marker.read_bytes()
                   before=set(marker.parent.glob('*.tmp'))
-                  marker.chmod(stat.S_IREAD)
+                  original=prefs.read_bytes()
+                  prefs.chmod(stat.S_IREAD)
                   try:
                       assert subprocess.run([exe,'-headless','-version'],timeout=30).returncode!=0
                   finally:
-                      marker.chmod(stat.S_IWRITE)
+                      prefs.chmod(stat.S_IWRITE)
                   assert marker.read_bytes()==old and sentinel in prefs.read_bytes()
-                  assert (root/'home/home.html').as_uri().encode() in prefs.read_bytes()
+                  assert prefs.read_bytes()==original
                   if key=='B': assert set(marker.parent.glob('*.tmp'))==before
               start = time.perf_counter()
               proc = subprocess.Popen([exe])
