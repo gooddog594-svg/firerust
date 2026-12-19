@@ -129,7 +129,10 @@ jobs:
                       pass
                   time.sleep(.016)
               else:
-                  raise RuntimeError('No foreground Gecko logo')
+                  fg=user.GetForegroundWindow()
+                  title=ctypes.create_unicode_buffer(256)
+                  user.GetWindowTextW(fg,title,256)
+                  raise RuntimeError((i,key,proc.poll(),title.value,'No foreground Gecko logo'))
               ms = round((time.perf_counter()-start)*1000)
               print(i,key,ms,flush=True)
               if 4<=i<12: results[key].append(ms)
@@ -174,11 +177,12 @@ jobs:
                       user.keybd_event(87,0,0,0)
                       user.keybd_event(87,0,2,0)
                       user.keybd_event(17,0,2,0)
-                      time.sleep(.25)
-              user.PostMessageW(hwnd,0x10,0,0)
+                      time.sleep(.65)
+              if browser.is_running() and user.GetForegroundWindow()==hwnd:
+                  user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               proc.wait(20)
-              time.sleep(1)
+              time.sleep(3)
               if 4<=i<12: assert unchanged==marker.stat().st_mtime_ns
               if n: assert sentinel in prefs.read_bytes()
               assert marker.read_bytes().decode().removeprefix('\\\\?\\')==str(root)
