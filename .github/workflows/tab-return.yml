@@ -10,7 +10,7 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 19
+    timeout-minutes: 28
     steps:
       - shell: pwsh
         env:
@@ -31,7 +31,7 @@ jobs:
           $lines = Get-Content launcher.rs
           $old = '("javascript.options.compact_on_user_inactive_delay", 15000)'
           if (@($lines | Where-Object { $_.Contains($old) }).Count -ne 1) { throw 'Unexpected JS defaults' }
-          $filtered = $lines.Replace($old,'("javascript.options.compact_on_user_inactive_delay", 5000)')
+          $filtered = $lines.Replace($old,'("javascript.options.compact_on_user_inactive_delay", 20000)')
           $filtered | Set-Content launcher.rs -Encoding utf8NoBOM
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
@@ -160,11 +160,15 @@ jobs:
                           continue
                   return cpu,round(private/1048576,2)
               if i<3:
-                  time.sleep(30)
+                  time.sleep(52)
               else:
-                  before,m4 = snapshot()
-                  time.sleep(30)
-                  after,m34 = snapshot()
+                  before,m8 = snapshot()
+                  samples=[]
+                  for target in (12,24,60):
+                      time.sleep(max(0,start+target-time.perf_counter()))
+                      assert abs(time.perf_counter()-start-target)<0.5
+                      after,mem = snapshot()
+                      samples.append(mem)
                   delta = sum(v-before.get(k,0) for k,v in after.items())
                   assert user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response))
                   while not active.empty(): active.get_nowait()
@@ -177,7 +181,7 @@ jobs:
                       page=active.get(timeout=6)
                       times[page]=round(1000*(time.perf_counter()-tick))
                   assert set(times)==set(paths), times
-                  metrics[key].append((m4,m34,round(delta*1000),statistics.median(times.values())))
+                  metrics[key].append((m8,*samples,round(delta*1000),statistics.median(times.values())))
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               assert proc.wait(20)==0
@@ -189,6 +193,6 @@ jobs:
           for k,v in metrics.items():
               assert len(v)==6
               print('samples',k,v)
-              print('Private MiB 8s/38s idle CPU ms and switch ms',k,list(map(statistics.median,zip(*v))))
+              print('Private MiB 8s/12s/24s/60s idle CPU ms and switch ms',k,list(map(statistics.median,zip(*v))))
           '@ | Set-Content paint.py
           python paint.py
