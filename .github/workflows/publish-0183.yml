@@ -22,11 +22,12 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '.head_sha + ":" + .conclusion')" = "$SHA:success"
           gh run download "$RUN" -n windows-x64
+          sed -i 's/\r$//' SHA256SUMS.txt
           grep -Fxq 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6  FireRust-Setup-x64.exe' SHA256SUMS.txt
           grep -Fxq 'b2ceb35be50681155f2e85e88a99d9befb00d4b90f925e98271d86075c095219  FireRust-Portable-x64.zip' SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           gh release create "$TAG" --target "$SHA" --draft --prerelease --title "FireRust 0.18.3 Windows x64 preview" --notes "Improved portable profile recovery when moving folders, including Unicode marker handling and temporary file cleanup. Lower launcher memory during large preference migrations. No confirmed general startup speedup. Windows checks https://github.com/gooddog594-svg/firerust/actions/runs/$RUN" FireRust-Setup-x64.exe FireRust-Portable-x64.zip SHA256SUMS.txt
           gh release download "$TAG" -D check
-          (cd check && cmp ../SHA256SUMS.txt SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          (cd check && sed -i 's/\r$//' SHA256SUMS.txt && cmp ../SHA256SUMS.txt SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           gh release edit "$TAG" --draft=false --prerelease
           gh release view "$TAG" --json url,isDraft,isPrerelease,assets
