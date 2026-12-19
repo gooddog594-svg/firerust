@@ -174,7 +174,7 @@ jobs:
               assert proc.wait(20)==0
               time.sleep(1)
               if i<4:
-                  print('expiry',key,[line for line in (profile/'prefs.js').read_text().splitlines() if 'surfacecache.min_expiration_ms' in line])
+                  print('expiry',key,[line for line in (profile/'prefs.js').read_bytes().splitlines() if b'surfacecache.min_expiration_ms' in line])
               profile.rename(root/("profile"+key))
           print(results, {k:statistics.median(v) for k,v in results.items()})
           for k,v in metrics.items():
