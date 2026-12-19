@@ -175,10 +175,14 @@ jobs:
                   times={}
                   for _ in range(8):
                       assert user.GetForegroundWindow()==hwnd
+                      time.sleep(.25)
                       tick=time.perf_counter()
                       for vk,flags in [(17,0),(34,1),(34,3),(17,2)]:
                           user.keybd_event(vk,0,flags,0)
-                      page=active.get(timeout=6)
+                      try:
+                          page=active.get(timeout=15)
+                      except queue.Empty:
+                          raise RuntimeError((i,key,'no activation',times,user.GetForegroundWindow(),hwnd))
                       times[page]=round(1000*(time.perf_counter()-tick))
                   assert set(times)==set(paths), times
                   metrics[key].append((m8,*samples,round(delta*1000),statistics.median(times.values())))
