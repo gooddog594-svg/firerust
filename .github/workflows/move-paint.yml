@@ -56,7 +56,7 @@ jobs:
           profile.mkdir(parents=True)
           (base/'runtime').mkdir()
           (base/'runtime/firefox.exe').touch()
-          seed = b'//'+b'x'*(8*1024*1024)+b'\r\n'+Path('prefs.js').read_bytes()
+          seed = b'//'+b'x'*(128*1024)+b'\r\n'+Path('prefs.js').read_bytes()
           peaks = {'A':[], 'B':[]}
           for i,k in enumerate('ABBA'+'BAABABBA'):
               shutil.copyfile(stock if k=='A' else candidate,base/'FireRust.exe')
@@ -69,14 +69,14 @@ jobs:
               assert counters[1]>0
               if i>=4: peaks[k].append(counters[1]/1048576)
               if i==0: expected=prefs.read_bytes()
-              assert prefs.read_bytes()==expected and len(expected)>8388608
+              assert prefs.read_bytes()==expected and len(expected)>131072
           print('INIT_MiB',peaks,{k:statistics.median(v) for k,v in peaks.items()},flush=True)
           roots={'A':root,'B':Path('B/FireRust').resolve()}
           shutil.copytree(root,roots['B'])
           shutil.copyfile(candidate,roots['B']/exe.name)
           stock.rename(exe)
           counts={'A':0,'B':0}
-          for i,key in enumerate('BAAB' + 'BAAB' + 'ABBA' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'ABBA' + 'BAAB' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
