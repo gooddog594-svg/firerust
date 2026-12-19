@@ -26,7 +26,7 @@ jobs:
           Expand-Archive FireRust-Portable-x64.zip A
           
           Copy-Item A/FireRust/profile/prefs.js prefs.js
-          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=z -C lto=fat -C codegen-units=1 -C panic=abort -C strip=symbols -o candidate.exe launcher.rs
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
           python -m pip install pillow==11.3.0 psutil==7.0.0
           @'
@@ -43,6 +43,7 @@ jobs:
           assert stock.read_bytes() != candidate.read_bytes()
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
           results = {'A': [], 'B': []}
+          metrics = {'A': [], 'B': []}
           for i,key in enumerate('ABBA' + 'ABBABAAB'*3):
               exe.unlink(missing_ok=True)
               os.link(stock if key=='A' else candidate,exe)
@@ -74,10 +75,25 @@ jobs:
               browser = psutil.Process(pid.value)
               assert proc.poll() == 0
               assert (root/'profile/firerust-home.txt').exists()
+              time.sleep(max(0, 4 - (time.perf_counter()-start)))
+              assert time.perf_counter()-start < 4.3
+              cpu = private = 0
+              for child in [browser]+browser.children(recursive=True):
+                  try:
+                      t = child.cpu_times()
+                      mem = child.memory_info().private
+                      cpu += t.user+t.system
+                      private += mem
+                  except psutil.NoSuchProcess:
+                      continue
+              if i>=4: metrics[key].append((round(cpu*1000),round(private/1048576,2)))
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               proc.wait(20)
               time.sleep(1)
           print(results, {k:statistics.median(v) for k,v in results.items()})
+          for k,v in metrics.items():
+              assert len(v)==12
+              print('CPU ms and private MiB',k,list(map(statistics.median,zip(*v))))
           '@ | Set-Content paint.py
           python paint.py
