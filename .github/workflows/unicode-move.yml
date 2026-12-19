@@ -1,0 +1,61 @@
+name: Unicode profile relocation
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/unicode-move.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: firerust-windows-optimise
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
+          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '117fd06bcd39c1877e7c21940e66990cecef4dd5e4593d0140fdc08481b19606') { throw 'Runtime mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          Expand-Archive FireRust-Portable-x64.zip A
+          Copy-Item A B -Recurse
+          Copy-Item A/FireRust/profile/prefs.js prefs.js
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o B/FireRust/FireRust-Portable.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'compile' }
+          @'
+          import subprocess
+          from pathlib import Path
+          scores={'A':0,'B':0}
+          for k in 'ABBABAAB':
+              n=scores[k]
+              root=Path(k,'FireRust').resolve()
+              old=root.rename(root.with_name('Caf\u00e9 # % \u6771'))
+              marker=old/'profile/firerust-home.txt'
+              prefs=old/'profile/prefs.js'
+              marker.write_bytes(b'\xef\xbb\xbf'+str(old).encode()+b'\r\n')
+              setting=b'user_pref("browser.startup.homepage", "%s");\r\n'
+              custom=n%2
+              url=lambda folder:(folder/'home/home.html').as_uri().encode()
+              data=lambda folder:setting%(b'https://example.org/' if custom else url(folder))+ 'user_pref("firerust.test", "Zo\u00eb");\r\n'.encode()
+              prefs.write_bytes(data(old))
+              dest=old.rename(root.with_name('Test \u65e5 #50%'))
+              def launch():
+                  subprocess.run([dest/'FireRust-Portable.exe','-headless','-version'],check=True,timeout=30)
+              launch()
+              p=dest/'profile/prefs.js'
+              good=p.read_bytes()==data(dest)
+              print(k,custom,good)
+              if k=='B': assert good,p.read_bytes()
+              stamp=p.stat().st_mtime_ns
+              launch()
+              assert p.stat().st_mtime_ns==stamp
+              dest.rename(root)
+              scores[k]+=1
+          '@ | Set-Content test.py
+          python test.py
