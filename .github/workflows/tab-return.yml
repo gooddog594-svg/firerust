@@ -160,11 +160,11 @@ jobs:
                           continue
                   return cpu,round(private/1048576,2)
               if i<3:
-                  time.sleep(52)
+                  time.sleep(16)
               else:
                   before,m8 = snapshot()
                   samples=[]
-                  for target in (12,16,20,24,60):
+                  for target in (12,16,20):
                       time.sleep(max(0,start+target-time.perf_counter()))
                       assert abs(time.perf_counter()-start-target)<0.5
                       after,mem = snapshot()
@@ -185,7 +185,11 @@ jobs:
                           raise RuntimeError((i,key,'no activation',times,user.GetForegroundWindow(),hwnd))
                       times[page]=round(1000*(time.perf_counter()-tick))
                   assert set(times)==set(paths), times
-                  metrics[key].append((m8,*samples,round(delta*1000),statistics.median(times.values())))
+                  time.sleep(max(0,start+24-time.perf_counter()))
+                  assert time.perf_counter()-start<24.5
+                  returned,m24=snapshot()
+                  cost=sum(v-after.get(k,0) for k,v in returned.items())
+                  metrics[key].append((m8,*samples,m24,round(delta*1000),statistics.median(times.values()),round(cost*1000)))
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               assert proc.wait(20)==0
@@ -197,6 +201,6 @@ jobs:
           for k,v in metrics.items():
               assert len(v)==6
               print('samples',k,v)
-              print('Private MiB 8s/12s/16s/20s/24s/60s idle CPU ms and switch ms',k,list(map(statistics.median,zip(*v))))
+              print('Private MiB 8s/12s/16s/20s/24s idle CPU ms, switch ms, 20-24s CPU ms',k,list(map(statistics.median,zip(*v))))
           '@ | Set-Content paint.py
           python paint.py
