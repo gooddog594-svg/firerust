@@ -28,7 +28,15 @@ fn homepage_url(folder: &std::path::Path) -> String {
 fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> io::Result<()> {
     let url = homepage_url(folder);
     let path = profile.join("prefs.js");
-    let mut prefs = match fs::read_to_string(&path) {
+    // Leave room for defaults and the escaped homepage before reading the file.
+    let mut prefs = match fs::File::open(&path).and_then(|mut file| {
+        use std::io::Read;
+        let mut data = String::new();
+        let bytes = usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
+        data.try_reserve_exact(bytes.saturating_add(url.len() + 512)).map_err(io::Error::other)?;
+        file.read_to_string(&mut data)?;
+        Ok(data)
+    }) {
         Ok(value) => value,
         // An incomplete portable extraction may lack the initial prefs file.
         // Keep installed profiles and unreadable files on the error path.
