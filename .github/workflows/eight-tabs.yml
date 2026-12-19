@@ -99,7 +99,7 @@ jobs:
               print(i,key,ms,flush=True)
               if i>=4: results[key].append(ms)
               browser = psutil.Process(pid.value)
-              assert proc.poll() == 0
+              assert proc.poll() in (None,0)
               assert (root/'profile/firerust-home.txt').exists()
               time.sleep(max(0, 4 - (time.perf_counter()-start)))
               assert time.perf_counter()-start < 4.3
@@ -126,7 +126,7 @@ jobs:
                   metrics[key].append((m4,m34,round(delta*1000)))
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
-              proc.wait(20)
+              assert proc.wait(20)==0
               time.sleep(1)
               profile.rename(root/("profile"+key))
           print(results, {k:statistics.median(v) for k,v in results.items()})
