@@ -114,7 +114,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
     } else {
         folder.join("profile")
     };
-    let ensure_profile = || fs::create_dir_all(&profile).map_err(|error| {
+    fs::create_dir_all(&profile).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!(
@@ -122,10 +122,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                 profile.display()
             ),
         )
-    });
-    if !portable {
-        ensure_profile()?;
-    }
+    })?;
     if portable {
         // Track the bundled page when the extracted directory moves.
         // Do not reset a custom homepage or rewrite prefs on every launch.
@@ -133,11 +130,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         let location = folder.to_string_lossy();
         let previous = match fs::read_to_string(&marker) {
             Ok(value) => value,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                // Reading a marker already proves its parent exists on repeat launches.
-                ensure_profile()?;
-                String::new()
-            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
             // Preserve preferences if the marker was damaged. Repair it below.
             Err(error) if error.kind() == io::ErrorKind::InvalidData => String::new(),
             Err(error) => return Err(error),
