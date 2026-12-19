@@ -10,7 +10,7 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - shell: pwsh
         env:
@@ -44,7 +44,7 @@ jobs:
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
           results = {'A': [], 'B': []}
           metrics = {'A': [], 'B': []}
-          for i,key in enumerate('ABBA' + 'ABBABAAB'):
+          for i,key in enumerate('BAAB' + 'BAAB' + 'ABBA'):
               exe.unlink(missing_ok=True)
               os.link(stock if key=='A' else candidate,exe)
               start = time.perf_counter()
@@ -88,7 +88,9 @@ jobs:
                       except psutil.NoSuchProcess:
                           continue
                   return cpu,round(private/1048576,2)
-              if i>=4:
+              if i<4:
+                  time.sleep(30)
+              else:
                   before,m4 = snapshot()
                   time.sleep(30)
                   after,m34 = snapshot()
@@ -102,6 +104,7 @@ jobs:
           print(results, {k:statistics.median(v) for k,v in results.items()})
           for k,v in metrics.items():
               assert len(v)==4
+              print('samples',k,v)
               print('Private MiB 4s/34s and idle CPU ms',k,list(map(statistics.median,zip(*v))))
           '@ | Set-Content paint.py
           python paint.py
