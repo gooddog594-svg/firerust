@@ -44,6 +44,20 @@ jobs:
           $custom = (Get-FileHash "$dir/prefs.js").Hash
           if ((Invoke-Probe 'B/FireRust' '-headless -version') -or (Get-FileHash "$dir/prefs.js").Hash -ne $custom) { throw 'custom prefs overwritten' }
           Write-Host 'PASS identical defaults and unchanged custom profile'
+          foreach ($id in 'A','B','B','A') {
+            $root = (Resolve-Path "$id/FireRust").Path
+            $file = "$root/profile/prefs.js"
+            $old = 'user_pref("browser.startup.homepage", "file:///C:/Old/home/home.html");'
+            $comment = "// $old"
+            $expectedLine = $old.Replace('C:/Old',$root.Replace('\','/'))
+            $data = "$comment`r`n" + ("// padding`r`n" * 50000) + $old
+            [IO.File]::WriteAllText($file,$data)
+            [IO.File]::WriteAllText("$root/profile/firerust-home.txt",'C:\Old')
+            if ((Invoke-Probe $root '-headless -version')) { throw 'move failed' }
+            $correct = [IO.File]::ReadAllText($file) -ceq ($data.Substring(0,$data.Length-$old.Length)+$expectedLine)
+            Write-Host "MOVE $id correct=$correct"
+            if ($id -eq 'B' -and !$correct) { throw 'incorrect relocation' }
+          }
           Copy-Item B/FireRust/FireRust-Portable.exe candidate.exe
           foreach ($id in 'A','B','B','A') {
             $root = "$id/FireRust"
