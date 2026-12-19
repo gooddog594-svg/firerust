@@ -108,14 +108,20 @@ jobs:
                   assert prefs.read_bytes()==original
                   if key=='B': assert set(marker.parent.glob('*.tmp'))==before
               if 4<=i<12: unchanged=marker.stat().st_mtime_ns
-              # Reset runner focus before starting the stopwatch after synthetic input.
-              user.keybd_event(18,0,0,0)
-              user.keybd_event(18,0,2,0)
-              user.SetForegroundWindow(ctypes.windll.kernel32.GetConsoleWindow())
-              time.sleep(.25)
               start = time.perf_counter()
               proc = subprocess.Popen([exe])
               while time.perf_counter()-start < 25:
+                  target=user.FindWindowW("MozillaWindowClass",None)
+                  if target and target!=user.GetForegroundWindow() and user.IsWindowVisible(target):
+                      owner=ctypes.c_ulong()
+                      user.GetWindowThreadProcessId(target,ctypes.byref(owner))
+                      try:
+                          if Path(psutil.Process(owner.value).exe())==root/'runtime/firefox.exe':
+                              user.keybd_event(18,0,0,0)
+                              user.keybd_event(18,0,2,0)
+                              user.SetForegroundWindow(target)
+                      except psutil.Error:
+                          pass
                   hwnd = user.GetForegroundWindow()
                   pid = ctypes.c_ulong()
                   user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
