@@ -29,8 +29,9 @@ jobs:
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o current.exe launcher.rs
           if ($LASTEXITCODE) { throw 'current compile' }
           $lines = Get-Content launcher.rs
-          $filtered = @($lines | Where-Object { !$_.Contains('("image.mem.surfacecache.min_expiration_ms", 10000)') })
-          if ($filtered.Count -ne ($lines.Count - 1)) { throw 'Unexpected expiry defaults' }
+          $old = '("image.mem.surfacecache.size_factor", 8)'
+          if (@($lines | Where-Object { $_.Contains($old) }).Count -ne 1) { throw 'Unexpected cache defaults' }
+          $filtered = $lines.Replace($old,'("image.mem.surfacecache.size_factor", 16)')
           $filtered | Set-Content launcher.rs -Encoding utf8NoBOM
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
@@ -177,7 +178,7 @@ jobs:
               assert proc.wait(20)==0
               time.sleep(1)
               if i<3:
-                  print('expiry',key,[line for line in (profile/'prefs.js').read_bytes().splitlines() if b'surfacecache.min_expiration_ms' in line])
+                  print('cache',key,[line for line in (profile/'prefs.js').read_bytes().splitlines() if b'surfacecache.' in line])
               profile.rename(root/("profile"+key))
           print(results, {k:statistics.median(v) for k,v in results.items()})
           for k,v in metrics.items():
