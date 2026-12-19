@@ -29,6 +29,37 @@ jobs:
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o B/FireRust/FireRust-Portable.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
           @'
+          #[test]
+          fn existing_temporary_files_survive() -> io::Result<()> {
+              for name in ["prefs.js", "firerust-home.txt"] {
+                  for count in [1, 15, 16] {
+                      let dir = env::temp_dir().join(format!("fr-{}-{name}-{count}", process::id()));
+                      fs::create_dir(&dir)?;
+                      let target = dir.join(name);
+                      fs::write(&target, "original")?;
+                      let slot = |i| dir.join(format!("{name}-{}-{i}.tmp", process::id()));
+                      for i in 0..count { fs::write(slot(i), format!("keep{i}"))?; }
+                      let result = replace_profile_file(&dir, name, &["new", " value"]);
+                      if count == 16 {
+                          assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+                          assert_eq!(fs::read_to_string(&target)?, "original");
+                      } else {
+                          result?;
+                          assert_eq!(fs::read_to_string(&target)?, "new value");
+                      }
+                      for i in 0..count { assert_eq!(fs::read_to_string(slot(i))?, format!("keep{i}")); }
+                      assert_eq!(fs::read_dir(&dir)?.count(), count + 1);
+                      fs::remove_dir_all(dir)?;
+                  }
+              }
+              Ok(())
+          }
+          '@ | Add-Content launcher.rs
+          rustc --test --cfg portable_defaults --edition=2021 -o collision.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'test compile' }
+          ./collision.exe
+          if ($LASTEXITCODE) { throw 'collision test' }
+          @'
           import subprocess,stat
           from pathlib import Path
           for key in 'ABBABAAB':
