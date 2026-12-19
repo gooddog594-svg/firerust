@@ -82,7 +82,7 @@ jobs:
               root=roots[key]
               n=counts[key]
               counts[key]+=1
-              if n:
+              if n and (i<4 or i>=12):
                   marker=root/'profile/firerust-home.txt'
                   if key=='B' and n>=6:
                       marker.write_bytes(b'\xef\xbb\xbf'+marker.read_bytes()+b'\r\n')
@@ -107,6 +107,7 @@ jobs:
                   assert marker.read_bytes()==old and sentinel in prefs.read_bytes()
                   assert prefs.read_bytes()==original
                   if key=='B': assert set(marker.parent.glob('*.tmp'))==before
+              if 4<=i<12: unchanged=marker.stat().st_mtime_ns
               start = time.perf_counter()
               proc = subprocess.Popen([exe])
               while time.perf_counter()-start < 25:
@@ -161,6 +162,7 @@ jobs:
               browser.wait(20)
               proc.wait(20)
               time.sleep(1)
+              if 4<=i<12: assert unchanged==marker.stat().st_mtime_ns
               if n: assert sentinel in prefs.read_bytes()
               assert marker.read_bytes().decode().removeprefix('\\\\?\\')==str(root)
               assert (root/'home/home.html').as_uri().encode() in (root/'profile/prefs.js').read_bytes()
