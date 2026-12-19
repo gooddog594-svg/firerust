@@ -38,12 +38,13 @@ jobs:
           $dir = 'B/FireRust/profile'
           if ((Invoke-Probe 'B/FireRust' '-headless -version')) { throw 'normal launch' }
           $normal = (Get-FileHash "$dir/prefs.js").Hash
-          Remove-Item "$dir/prefs.js","$dir/firerust-home.txt"
+          Rename-Item $dir 'initial-profile'
           if ((Invoke-Probe 'B/FireRust' '-headless -version') -or (Get-FileHash "$dir/prefs.js").Hash -ne $normal) { throw 'recovery differs' }
           Add-Content "$dir/prefs.js" 'user_pref("firerust.test.custom", true);'
           $custom = (Get-FileHash "$dir/prefs.js").Hash
           if ((Invoke-Probe 'B/FireRust' '-headless -version') -or (Get-FileHash "$dir/prefs.js").Hash -ne $custom) { throw 'custom prefs overwritten' }
           Write-Host 'PASS identical defaults and unchanged custom profile'
+          Copy-Item B/FireRust/FireRust-Portable.exe candidate.exe
           foreach ($id in 'A','B','B','A') {
             $root = "$id/FireRust"
             $dir = "$root/profile"
@@ -64,3 +65,58 @@ jobs:
               Start-Sleep -Seconds 4
             }
           }
+
+          Rename-Item A/FireRust/profile test-profile
+          Copy-Item B/FireRust/initial-profile A/FireRust/profile -Recurse
+          Remove-Item A/FireRust/profile/firerust-home.txt
+          Copy-Item prefs.js A/FireRust/profile/prefs.js -Force
+          python -m pip install pillow==11.3.0 psutil==7.0.0
+          @'
+          import ctypes, subprocess, time, statistics, psutil
+          from pathlib import Path
+          from PIL import ImageGrab
+          user = ctypes.windll.user32
+          user.SetProcessDPIAware()
+          root = Path('A/FireRust').resolve()
+          exe = root / 'FireRust-Portable.exe'
+          import os
+          stock = exe.rename(root/'stock.exe')
+          candidate = Path('candidate.exe').resolve()
+          assert stock.read_bytes() != candidate.read_bytes()
+          results = {'A': [], 'B': []}
+          for i,key in enumerate('ABBA' + 'ABBABAAB'*3):
+              exe.unlink(missing_ok=True)
+              os.link(stock if key=='A' else candidate,exe)
+              start = time.perf_counter()
+              proc = subprocess.Popen([exe])
+              while time.perf_counter()-start < 25:
+                  hwnd = user.GetForegroundWindow()
+                  pid = ctypes.c_ulong()
+                  user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+                  try:
+                      if pid.value and Path(psutil.Process(pid.value).exe()) == root/'runtime/firefox.exe':
+                          rect = (ctypes.c_long*4)()
+                          user.GetWindowRect(hwnd,rect)
+                          x,y,w,h = rect
+                          cx,cy = (x+w)//2,(y+h)//2
+                          img = ImageGrab.grab((cx-180,cy-120,cx+180,cy+180)).resize((90,75))
+                          if sum(r>210 and g<165 and b<100 for r,g,b in img.getdata())>20:
+                              break
+                  except (psutil.Error, OSError):
+                      pass
+                  time.sleep(.016)
+              else:
+                  raise RuntimeError('No foreground Gecko logo')
+              ms = round((time.perf_counter()-start)*1000)
+              print(i,key,ms,flush=True)
+              if i>=4: results[key].append(ms)
+              browser = psutil.Process(pid.value)
+              assert proc.poll() == 0
+              assert (root/'profile/firerust-home.txt').exists()
+              user.PostMessageW(hwnd,0x10,0,0)
+              browser.wait(20)
+              proc.wait(20)
+              time.sleep(1)
+          print(results, {k:statistics.median(v) for k,v in results.items()})
+          '@ | Set-Content paint.py
+          python paint.py
