@@ -8,7 +8,7 @@ permissions:
   actions: read
 concurrency:
   group: firerust-windows-optimise
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   desktop:
     runs-on: windows-2025
@@ -16,6 +16,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
