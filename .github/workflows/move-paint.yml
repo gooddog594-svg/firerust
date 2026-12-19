@@ -46,6 +46,7 @@ jobs:
           candidate = Path('candidate.exe').resolve()
           assert stock.read_bytes() != candidate.read_bytes()
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
+          idle = {"A": [], "B": []}
           results = {'A': [], 'B': []}
           import shutil
           # Isolate installer initialization without starting Gecko.
@@ -132,6 +133,27 @@ jobs:
               assert proc.poll() == 0
               assert (root/'profile/firerust-home.txt').exists()
               time.sleep(1)
+              if 4<=i<12:
+                  def sample():
+                      values={}
+                      for child in [browser]+browser.children(recursive=True):
+                          try:
+                              with child.oneshot():
+                                  cpu=child.cpu_times()
+                                  values[child]=(cpu.user+cpu.system,child.memory_info().private)
+                          except psutil.NoSuchProcess:
+                              continue
+                      return values
+                  time.sleep(5)
+                  start_idle=time.perf_counter()
+                  first=sample()
+                  time.sleep(10)
+                  last=sample()
+                  elapsed=time.perf_counter()-start_idle
+                  private=sum(v[1] for v in last.values())/1048576
+                  cpu=sum(v[0]-first.get(k,(0,))[0] for k,v in last.items())*100/elapsed
+                  idle[key].append((private,cpu))
+                  print('IDLE',key,private,cpu,len(first.keys()-last.keys()),flush=True)
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               proc.wait(20)
@@ -139,6 +161,7 @@ jobs:
               if n: assert sentinel in prefs.read_bytes()
               assert marker.read_bytes().decode().removeprefix('\\\\?\\')==str(root)
               assert (root/'home/home.html').as_uri().encode() in (root/'profile/prefs.js').read_bytes()
+          print('Median private MiB and CPU % of one core', {k:list(map(statistics.median,zip(*v))) for k,v in idle.items()})
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
           python paint.py
