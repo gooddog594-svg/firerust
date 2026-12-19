@@ -60,6 +60,23 @@ jobs:
                   root=root.rename(root.with_name(('Caf\u00e9 #50%' if n%2 else 'Test \u65e5 #25%')))
                   roots[key]=root
               exe=root/'FireRust-Portable.exe'
+              import stat
+              prefs=root/'profile/prefs.js'
+              marker=root/'profile/firerust-home.txt'
+              sentinel=b'user_pref("firerust.test.recovery", 731);'
+              if n==1:
+                  with prefs.open('ab') as f: f.write(b'\r\n'+sentinel+b'\r\n')
+              if n>=2:
+                  old=marker.read_bytes()
+                  before=set(marker.parent.glob('*.tmp'))
+                  marker.chmod(stat.S_IREAD)
+                  try:
+                      assert subprocess.run([exe,'-headless','-version'],timeout=30).returncode!=0
+                  finally:
+                      marker.chmod(stat.S_IWRITE)
+                  assert marker.read_bytes()==old and sentinel in prefs.read_bytes()
+                  assert (root/'home/home.html').as_uri().encode() in prefs.read_bytes()
+                  if key=='B': assert set(marker.parent.glob('*.tmp'))==before
               start = time.perf_counter()
               proc = subprocess.Popen([exe])
               while time.perf_counter()-start < 25:
@@ -93,6 +110,8 @@ jobs:
               browser.wait(20)
               proc.wait(20)
               time.sleep(1)
+              if n: assert sentinel in prefs.read_bytes()
+              assert marker.read_bytes().decode().removeprefix('\\\\?\\')==str(root)
               assert (root/'home/home.html').as_uri().encode() in (root/'profile/prefs.js').read_bytes()
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
