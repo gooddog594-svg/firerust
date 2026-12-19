@@ -41,7 +41,7 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
         }
         Err(e) => return Err(e),
     };
-    prefs = prefs.replace(
+    replace_setting(&mut prefs,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 300000);"#,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 60000);"#,
     );
@@ -58,19 +58,15 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     }
     let dashboard = r#"user_pref("browser.newtabpage.enabled", true);"#;
     let blank = r#"user_pref("browser.newtabpage.enabled", false);"#;
-    if prefs.contains(dashboard) {
-        prefs = prefs.replace(dashboard, blank);
-    } else if !prefs.contains(blank) {
+    if !replace_setting(&mut prefs, dashboard, blank)
+        && !prefs.lines().any(|line| line.trim() == blank) {
         prefs.push_str(&format!("\n{blank}\n"));
     }
     let key = "user_pref(\"browser.startup.homepage\",";
     let setting = format!("{key} \"{url}\");");
-    match prefs.lines().find(|line| line.starts_with(key)) {
-        Some(line) if line == format!("{key} \"about:blank\");") => {
-            prefs = prefs.replacen(line, &setting, 1);
-        }
-        Some(_) => {}
-        None => prefs.push_str(&format!("\n{setting}\n")),
+    if !replace_setting(&mut prefs, &format!("{key} \"about:blank\");"), &setting)
+        && !prefs.lines().any(|line| line.trim_start().starts_with(key)) {
+        prefs.push_str(&format!("\n{setting}\n"));
     }
     write_prefs(profile, &[&prefs])
 }
@@ -251,3 +247,33 @@ fn main() {
     }
 }
 
+
+// Compare whole preference lines so comments and embedded examples survive.
+// Keep the original allocation when no migration is needed.
+fn replace_setting(prefs: &mut String, old: &str, new: &str) -> bool {
+    let mut offset = 0;
+    for line in prefs.split_inclusive('\n') {
+        if line.trim() == old {
+            let start = offset + line.len() - line.trim_start().len();
+            prefs.replace_range(start..start + old.len(), new);
+            return true;
+        }
+        offset += line.len();
+    }
+    false
+}
+
+#[test]
+fn preserves_examples_and_windows_line_endings() {
+    let mut data = String::from("// old\r\né\r\n\told  \r\n");
+    assert!(replace_setting(&mut data, "old", "longer"));
+    assert_eq!(data, "// old\r\né\r\n\tlonger  \r\n");
+    assert!(!replace_setting(&mut data, "old", "ignored"));
+}
+
+#[test]
+fn handles_final_line_without_newline() {
+    let mut data = String::from("older\nold");
+    assert!(replace_setting(&mut data, "old", "x"));
+    assert_eq!(data, "older\nx");
+}
