@@ -141,6 +141,10 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
             Err(error) => return Err(error),
         };
         if previous != location {
+            // Windows editors can add a UTF-8 BOM and a final newline.
+            // Keep spaces and all other path characters intact.
+            let previous = previous.strip_prefix('\u{feff}').unwrap_or(&previous)
+                .trim_end_matches(['\r', '\n']);
             if previous.is_empty() {
                 // Gecko creates these files on first use. Losing the location
                 // marker later must not reapply the packaged preferences.
@@ -159,7 +163,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                     Err(error) => return Err(error),
                 };
                 let setting = |url: String| format!("user_pref(\"browser.startup.homepage\", \"{url}\");");
-                let old = setting(homepage_url(std::path::Path::new(&previous)));
+                let old = setting(homepage_url(std::path::Path::new(previous)));
                 // Only rewrite the matching preference line, never a commented copy.
                 let mut offset = 0;
                 for line in prefs.split_inclusive('\n') {
