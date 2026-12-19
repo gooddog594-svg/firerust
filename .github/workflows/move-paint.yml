@@ -138,6 +138,15 @@ jobs:
               assert (root/'profile/firerust-home.txt').exists()
               time.sleep(1)
               if 4<=i<12:
+                  # Exercise the bundled new-tab page on a visible desktop.
+                  for tab in range(7):
+                      assert user.GetForegroundWindow()==hwnd
+                      user.keybd_event(17,0,0,0)
+                      user.keybd_event(84,0,0,0)
+                      user.keybd_event(84,0,2,0)
+                      user.keybd_event(17,0,2,0)
+                      time.sleep(.45)
+                  assert user.GetForegroundWindow()==hwnd
                   def sample():
                       values={}
                       for child in [browser]+browser.children(recursive=True):
@@ -148,16 +157,24 @@ jobs:
                           except psutil.NoSuchProcess:
                               continue
                       return values
-                  time.sleep(12)
+                  time.sleep(8)
                   start_idle=time.perf_counter()
                   first=sample()
-                  time.sleep(30)
+                  time.sleep(20)
                   last=sample()
                   elapsed=time.perf_counter()-start_idle
                   private=sum(v[1] for v in last.values())/1048576
                   cpu=sum(v[0]-first.get(k,(0,))[0] for k,v in last.items())*100/elapsed
                   idle[key].append((private,cpu))
                   print('IDLE',key,private,cpu,len(first.keys()-last.keys()),flush=True)
+              if 4<=i<12:
+                  for tab in range(7):
+                      if user.GetForegroundWindow()!=hwnd: break
+                      user.keybd_event(17,0,0,0)
+                      user.keybd_event(87,0,0,0)
+                      user.keybd_event(87,0,2,0)
+                      user.keybd_event(17,0,2,0)
+                      time.sleep(.25)
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               proc.wait(20)
