@@ -155,3 +155,5 @@ Next, test preservation of customised preferences when an interrupted move leave
 [Windows relocation comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50420311911) found v0.18.2 edited a comment instead of the live homepage twice. In-place line replacement passed both large CRLF cases. Reused profile median logo paint was 1482.5 vs 1498 ms across 12 launches each, within one sampling interval. No speed or RAM claim.
 
 Next, measure peak launcher memory during large-profile moves and check custom homepage preservation.
+
+[Windows relocation stress test](https://github.com/gooddog594-svg/firerust/actions/runs/50422424839) — verified v0.18.2-preview.1 runtime, ABBA BAAB, 8 MiB synthetic prefs, longer destination. Median launcher peak working set 20.736 → 12.754 MiB (−38.5%). Candidate preserved custom home and exact relocated bytes. Headless version probe only. Next measure reused-profile interactive paint with normal prefs.
