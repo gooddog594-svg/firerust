@@ -29,9 +29,9 @@ jobs:
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o current.exe launcher.rs
           if ($LASTEXITCODE) { throw 'current compile' }
           $lines = Get-Content launcher.rs
-          $old = '("image.mem.surfacecache.size_factor", 8)'
-          if (@($lines | Where-Object { $_.Contains($old) }).Count -ne 1) { throw 'Unexpected cache defaults' }
-          $filtered = $lines.Replace($old,'("image.mem.surfacecache.size_factor", 16)')
+          $old = '("javascript.options.compact_on_user_inactive_delay", 15000)'
+          if (@($lines | Where-Object { $_.Contains($old) }).Count -ne 1) { throw 'Unexpected JS defaults' }
+          $filtered = $lines.Replace($old,'("javascript.options.compact_on_user_inactive_delay", 5000)')
           $filtered | Set-Content launcher.rs -Encoding utf8NoBOM
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
@@ -94,10 +94,15 @@ jobs:
                       await img.decode();
                       if(img.naturalWidth!==1536) throw Error('decode');
                   })).then(()=>{
+                      let burst=Array.from({length:120000},(_,i)=>({i,label:'row-'+i}));
+                      window.retained=burst.filter(row=>row.i%100===0);
+                      burst=null;
+                      if(window.retained.length!==1200) throw Error('allocation');
                       if(document.querySelector('div').offsetWidth===10) fetch('/ok'+location.pathname);
                   });
                   document.addEventListener('visibilitychange',async ()=>{
                       if(document.hidden)return;
+                      if(window.retained?.[1199]?.label!=='row-119900')throw Error('lost state');
                       await Promise.all([...document.images].map(img=>img.decode()));
                       requestAnimationFrame(()=>requestAnimationFrame(()=>fetch('/active'+location.pathname)));
                   });
@@ -178,7 +183,7 @@ jobs:
               assert proc.wait(20)==0
               time.sleep(1)
               if i<3:
-                  print('cache',key,[line for line in (profile/'prefs.js').read_bytes().splitlines() if b'surfacecache.' in line])
+                  print('delay',key,[line for line in (profile/'prefs.js').read_bytes().splitlines() if b'compact_on_user_inactive_delay' in line])
               profile.rename(root/("profile"+key))
           print(results, {k:statistics.median(v) for k,v in results.items()})
           for k,v in metrics.items():
