@@ -19,8 +19,8 @@ jobs:
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
-          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
-          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '117fd06bcd39c1877e7c21940e66990cecef4dd5e4593d0140fdc08481b19606') { throw 'Runtime mismatch' }
+          gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne 'b2ceb35be50681155f2e85e88a99d9befb00d4b90f925e98271d86075c095219') { throw 'Runtime mismatch' }
           $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
           [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
           Expand-Archive FireRust-Portable-x64.zip A
@@ -48,6 +48,27 @@ jobs:
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
           results = {'A': [], 'B': []}
           import shutil
+          # Isolate installer initialization without starting Gecko.
+          base = Path('init').resolve()
+          profile = base/'FireRust/profile'
+          profile.mkdir(parents=True)
+          (base/'runtime').mkdir()
+          (base/'runtime/firefox.exe').touch()
+          seed = b'//'+b'x'*(8*1024*1024)+b'\r\n'+Path('prefs.js').read_bytes()
+          peaks = {'A':[], 'B':[]}
+          for i,k in enumerate('ABBA'+'BAABABBA'):
+              shutil.copyfile(stock if k=='A' else candidate,base/'FireRust.exe')
+              prefs = profile/'prefs.js'
+              prefs.write_bytes(seed)
+              proc = subprocess.Popen([base/'FireRust.exe','--initialize-homepage'],env=dict(os.environ,LOCALAPPDATA=str(base)))
+              assert proc.wait(20)==0
+              counters = (ctypes.c_uint64*9)()
+              assert ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(int(proc._handle)),ctypes.byref(counters),ctypes.sizeof(counters))
+              assert counters[1]>0
+              if i>=4: peaks[k].append(counters[1]/1048576)
+              if i==0: expected=prefs.read_bytes()
+              assert prefs.read_bytes()==expected and len(expected)>8388608
+          print('INIT_MiB',peaks,{k:statistics.median(v) for k,v in peaks.items()},flush=True)
           roots={'A':root,'B':Path('B/FireRust').resolve()}
           shutil.copytree(root,roots['B'])
           shutil.copyfile(candidate,roots['B']/exe.name)
