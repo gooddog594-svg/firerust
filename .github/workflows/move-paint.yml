@@ -49,6 +49,7 @@ jobs:
           idle = {"A": [], "B": []}
           results = {'A': [], 'B': []}
           import shutil
+          # Validate reserved preference capacity against the released launcher.
           # Isolate installer initialization without starting Gecko.
           base = Path('init').resolve()
           profile = base/'FireRust/profile'
