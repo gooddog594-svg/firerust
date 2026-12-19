@@ -72,13 +72,18 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
         Some(_) => {}
         None => prefs.push_str(&format!("\n{setting}\n")),
     }
-    write_prefs(profile, &prefs)
+    write_prefs(profile, &[&prefs])
 }
 
-fn write_prefs(profile: &std::path::Path, prefs: &str) -> io::Result<()> {
+fn write_prefs(profile: &std::path::Path, parts: &[&str]) -> io::Result<()> {
     let path = profile.join("prefs.js");
     let temp = profile.join(format!("home-{}.tmp", process::id()));
-    fs::write(&temp, prefs)?;
+    {
+        let mut file = fs::File::create(&temp)?;
+        for part in parts {
+            file.write_all(part.as_bytes())?;
+        }
+    }
     fs::rename(temp, path)
 }
 
@@ -147,7 +152,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                 }
             } else {
                 // A move is not an installation. Only relocate the bundled URL.
-                let mut prefs = match fs::read_to_string(profile.join("prefs.js")) {
+                let prefs = match fs::read_to_string(profile.join("prefs.js")) {
                     Ok(value) => value,
                     // Gecko can regenerate missing prefs. Never seed a moved profile.
                     Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
@@ -159,8 +164,12 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                 let mut offset = 0;
                 for line in prefs.split_inclusive('\n') {
                     if line.trim_end_matches(['\r', '\n']) == old {
-                        prefs.replace_range(offset..offset + old.len(), &setting(homepage_url(folder)));
-                        write_prefs(&profile, &prefs)?;
+                        // Avoid reallocating the file when the new path is longer.
+                        write_prefs(&profile, &[
+                            &prefs[..offset],
+                            &setting(homepage_url(folder)),
+                            &prefs[offset + old.len()..],
+                        ])?;
                         break;
                     }
                     offset += line.len();
