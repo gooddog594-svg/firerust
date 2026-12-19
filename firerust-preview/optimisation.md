@@ -157,3 +157,5 @@ Next, test preservation of customised preferences when an interrupted move leave
 Next, measure peak launcher memory during large-profile moves and check custom homepage preservation.
 
 [Windows relocation stress test](https://github.com/gooddog594-svg/firerust/actions/runs/50422424839) — verified v0.18.2-preview.1 runtime, ABBA BAAB, 8 MiB synthetic prefs, longer destination. Median launcher peak working set 20.736 → 12.754 MiB (−38.5%). Candidate preserved custom home and exact relocated bytes. Headless version probe only. Next measure reused-profile interactive paint with normal prefs.
+
+[19 Dec responsive paint](https://github.com/gooddog594-svg/firerust/actions/runs/50429478353) — visible foreground logo plus WM_NULL reply on one reused v0.18.2 profile, four warmups then 12 balanced trials each. Stock 1320.5 ms vs compact candidate 1331.5 ms median. Saved 35 KiB of launcher disk space but no startup gain within 16 ms polling. Keep flags experimental. Next compare default flags with identical responsiveness check and startup CPU.
