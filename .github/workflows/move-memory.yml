@@ -1,0 +1,58 @@
+name: Portable move memory
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/move-memory.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: firerust-windows-optimise
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
+          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '117fd06bcd39c1877e7c21940e66990cecef4dd5e4593d0140fdc08481b19606') { throw 'Runtime mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          Expand-Archive FireRust-Portable-x64.zip A
+          Copy-Item A B -Recurse
+          Copy-Item A/FireRust/profile/prefs.js prefs.js
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o B/FireRust/FireRust-Portable.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'compile' }
+          @'
+          import ctypes as c, subprocess, statistics
+          from pathlib import Path
+          old=b'file:///C:/Old/home/home.html'
+          line=b'user_pref("browser.startup.homepage", "%s");\r\n'
+          data=(line%old)+b'//'+b'x'*(8*1024**2)+b'\r\n'
+          results={'A':[], 'B':[]}
+          def run(k,source):
+              root=Path(k,'FireRust').resolve()
+              prefs=root/'profile/prefs.js'
+              prefs.write_bytes(source)
+              (root/'profile/firerust-home.txt').write_bytes(b'C:\\Old')
+              with subprocess.Popen([str(root/'FireRust-Portable.exe'),'-headless','-version']) as p:
+                  assert p.wait(timeout=45)==0
+                  buf=(c.c_ulonglong*10)()
+                  assert c.windll.psapi.GetProcessMemoryInfo(c.c_void_p(int(p._handle)),c.byref(buf),80)
+                  assert buf[1]>0
+                  if k=='B':
+                      assert prefs.read_bytes()==source.replace(old,(root/'home/home.html').as_uri().encode())
+                  return round(buf[1]/1048576,3)
+          for k in 'AB':
+              run(k,line%b'https://example.org/')
+          for k in 'ABBABAAB':
+              results[k].append(run(k,data))
+          for k,v in results.items():
+              print('Peak MiB',k,v,statistics.median(v))
+          '@ | Set-Content test.py
+          python test.py
