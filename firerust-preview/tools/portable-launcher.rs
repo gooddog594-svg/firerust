@@ -76,15 +76,28 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
 }
 
 fn write_prefs(profile: &std::path::Path, parts: &[&str]) -> io::Result<()> {
-    let path = profile.join("prefs.js");
-    let temp = profile.join(format!("home-{}.tmp", process::id()));
-    {
-        let mut file = fs::File::create(&temp)?;
-        for part in parts {
-            file.write_all(part.as_bytes())?;
+    replace_profile_file(profile, "prefs.js", parts)
+}
+
+fn replace_profile_file(profile: &std::path::Path, name: &str, parts: &[&str]) -> io::Result<()> {
+    let path = profile.join(name);
+    // Never truncate an existing file left by an interrupted launch.
+    for attempt in 0..16 {
+        let temp = profile.join(format!("{name}-{}-{attempt}.tmp", process::id()));
+        let mut file = match fs::OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let written = parts.iter().try_for_each(|part| file.write_all(part.as_bytes()));
+        drop(file);
+        let result = written.and_then(|_| fs::rename(&temp, &path));
+        if result.is_err() {
+            let _ = fs::remove_file(&temp);
         }
+        return result;
     }
-    fs::rename(temp, path)
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "Profile temporary files busy"))
 }
 
 fn launch(arguments: &[OsString]) -> io::Result<i32> {
@@ -179,9 +192,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                     offset += line.len();
                 }
             }
-            let tmp = profile.join(format!("location-{}.tmp", process::id()));
-            fs::write(&tmp, location.as_bytes())?;
-            fs::rename(tmp, marker)?;
+            replace_profile_file(&profile, "firerust-home.txt", &[&location])?;
         }
     }
     if installed && arguments.len() == 1 && arguments[0] == "--initialize-homepage" {
