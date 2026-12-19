@@ -26,6 +26,10 @@ jobs:
           Expand-Archive FireRust-Portable-x64.zip A
           
           Copy-Item A/FireRust/profile/prefs.js prefs.js
+          rustc --test --cfg portable_defaults --edition=2021 -D warnings -o checks.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'test compilation' }
+          .\checks.exe
+          if ($LASTEXITCODE) { throw 'preference regression' }
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
           python -m pip install pillow==11.3.0 psutil==7.0.0
