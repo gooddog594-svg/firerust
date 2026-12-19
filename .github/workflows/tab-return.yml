@@ -31,7 +31,7 @@ jobs:
           $lines = Get-Content launcher.rs
           $old = '("javascript.options.compact_on_user_inactive_delay", 15000)'
           if (@($lines | Where-Object { $_.Contains($old) }).Count -ne 1) { throw 'Unexpected JS defaults' }
-          $filtered = $lines.Replace($old,'("javascript.options.compact_on_user_inactive_delay", 20000)')
+          $filtered = $lines.Replace($old,'("javascript.options.compact_on_user_inactive_delay", 12000)')
           $filtered | Set-Content launcher.rs -Encoding utf8NoBOM
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
@@ -164,7 +164,7 @@ jobs:
               else:
                   before,m8 = snapshot()
                   samples=[]
-                  for target in (12,24,60):
+                  for target in (12,16,20,24,60):
                       time.sleep(max(0,start+target-time.perf_counter()))
                       assert abs(time.perf_counter()-start-target)<0.5
                       after,mem = snapshot()
@@ -197,6 +197,6 @@ jobs:
           for k,v in metrics.items():
               assert len(v)==6
               print('samples',k,v)
-              print('Private MiB 8s/12s/24s/60s idle CPU ms and switch ms',k,list(map(statistics.median,zip(*v))))
+              print('Private MiB 8s/12s/16s/20s/24s/60s idle CPU ms and switch ms',k,list(map(statistics.median,zip(*v))))
           '@ | Set-Content paint.py
           python paint.py
