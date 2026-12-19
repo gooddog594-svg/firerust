@@ -137,3 +137,9 @@ Next, verify the packaged launcher and both downloads before further tuning.
 [Downloaded Windows packages](https://github.com/gooddog594-svg/firerust/actions/runs/50406753317) passed SHA-256, launch, JS/CSS, profile and upgrade checks using v0.18.2 as the installer baseline. The new ZIP recovery check produced identical preference hashes on two clean and two missing-file launches. This verifies defaults only. No release.
 
 Next, compare visible logo startup on reused profiles with the packaged recovery launcher versus v0.18.2, checking identical runtime hashes.
+
+## 19 December 2026, 00:08 London
+
+[Packaged launcher test](https://github.com/gooddog594-svg/firerust/actions/runs/50415517775) swapped only the executable on one reused profile. Both ZIPs verified, Gecko and homepage hashes identical. After four warmups, 12 launches each in balanced order gave median visible logo times of 940 ms (0.18.2) and 923 ms (recovery build). All launchers exited successfully. The 17 ms difference is close to the screen sampling interval, so no speedup claimed.
+
+Next, test removing the redundant profile directory creation attempt on repeat portable launches while checking missing-directory recovery.
