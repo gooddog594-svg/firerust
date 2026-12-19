@@ -74,10 +74,11 @@ jobs:
           print('INIT_MiB',peaks,{k:statistics.median(v) for k,v in peaks.items()},flush=True)
           roots={'A':root,'B':Path('B/FireRust').resolve()}
           shutil.copytree(root,roots['B'])
-          shutil.copyfile(candidate,roots['B']/exe.name)
-          stock.rename(exe)
+          shutil.copyfile(candidate,exe)
+          shutil.copyfile(stock,roots['B']/exe.name)
+          roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('BAAB' + 'ABBA' + 'BAAB' + 'BBBB'):
+          for i,key in enumerate('ABBA' + 'BAAB' + 'ABBA' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
