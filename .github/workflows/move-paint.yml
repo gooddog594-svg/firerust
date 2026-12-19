@@ -49,6 +49,7 @@ jobs:
           idle = {"A": [], "B": []}
           results = {'A': [], 'B': []}
           import shutil
+          # Sample settled CPU without blocked-write probes in timed trials.
           # Validate reserved preference capacity against the released launcher.
           # Isolate installer initialization without starting Gecko.
           base = Path('init').resolve()
@@ -93,7 +94,7 @@ jobs:
               sentinel=b'user_pref("firerust.test.recovery", 731);'
               if n==1:
                   with prefs.open('ab') as f: f.write(b'\r\n'+sentinel+b'\r\n')
-              if n>=2:
+              if n>=2 and i>=12:
                   old=marker.read_bytes()
                   before=set(marker.parent.glob('*.tmp'))
                   original=prefs.read_bytes()
@@ -145,10 +146,10 @@ jobs:
                           except psutil.NoSuchProcess:
                               continue
                       return values
-                  time.sleep(5)
+                  time.sleep(12)
                   start_idle=time.perf_counter()
                   first=sample()
-                  time.sleep(10)
+                  time.sleep(30)
                   last=sample()
                   elapsed=time.perf_counter()-start_idle
                   private=sum(v[1] for v in last.values())/1048576
