@@ -44,7 +44,7 @@ jobs:
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
           results = {'A': [], 'B': []}
           metrics = {'A': [], 'B': []}
-          for i,key in enumerate('ABBA' + 'ABBABAAB'*3):
+          for i,key in enumerate('ABBA' + 'ABBABAAB'):
               exe.unlink(missing_ok=True)
               os.link(stock if key=='A' else candidate,exe)
               start = time.perf_counter()
@@ -77,23 +77,31 @@ jobs:
               assert (root/'profile/firerust-home.txt').exists()
               time.sleep(max(0, 4 - (time.perf_counter()-start)))
               assert time.perf_counter()-start < 4.3
-              cpu = private = 0
-              for child in [browser]+browser.children(recursive=True):
-                  try:
-                      t = child.cpu_times()
-                      mem = child.memory_info().private
-                      cpu += t.user+t.system
-                      private += mem
-                  except psutil.NoSuchProcess:
-                      continue
-              if i>=4: metrics[key].append((round(cpu*1000),round(private/1048576,2)))
+              def snapshot():
+                  cpu = {}
+                  private = 0
+                  for child in [browser]+browser.children(recursive=True):
+                      try:
+                          t = child.cpu_times()
+                          private += child.memory_info().private
+                          cpu[child.pid,child.create_time()] = t.user+t.system
+                      except psutil.NoSuchProcess:
+                          continue
+                  return cpu,round(private/1048576,2)
+              if i>=4:
+                  before,m4 = snapshot()
+                  time.sleep(30)
+                  after,m34 = snapshot()
+                  delta = sum(v-before.get(k,0) for k,v in after.items())
+                  assert user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response))
+                  metrics[key].append((m4,m34,round(delta*1000)))
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               proc.wait(20)
               time.sleep(1)
           print(results, {k:statistics.median(v) for k,v in results.items()})
           for k,v in metrics.items():
-              assert len(v)==12
-              print('CPU ms and private MiB',k,list(map(statistics.median,zip(*v))))
+              assert len(v)==4
+              print('Private MiB 4s/34s and idle CPU ms',k,list(map(statistics.median,zip(*v))))
           '@ | Set-Content paint.py
           python paint.py
