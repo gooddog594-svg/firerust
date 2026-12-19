@@ -149,3 +149,9 @@ Next, test removing the redundant profile directory creation attempt on repeat p
 [Windows directory recovery and startup](https://github.com/gooddog594-svg/firerust/actions/runs/50415800211) passed. Skipping directory creation on repeat launches gave no measurable gain (1388.5 ms stock vs 1392 ms candidate, 12 launches each on one v0.18.2 profile). Reverted the optimisation and kept the missing-directory test.
 
 Next, test preservation of customised preferences when an interrupted move leaves a stale marker.
+
+## 19 December 2026, 00:47 London
+
+[Windows relocation comparison](https://github.com/gooddog594-svg/firerust/actions/runs/50420311911) found v0.18.2 edited a comment instead of the live homepage twice. In-place line replacement passed both large CRLF cases. Reused profile median logo paint was 1482.5 vs 1498 ms across 12 launches each, within one sampling interval. No speed or RAM claim.
+
+Next, measure peak launcher memory during large-profile moves and check custom homepage preservation.
