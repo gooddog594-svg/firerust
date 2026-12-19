@@ -171,6 +171,18 @@ jobs:
                           except psutil.NoSuchProcess:
                               continue
                       return values
+                  def check_tabs():
+                      script = """
+                      Add-Type -AssemblyName UIAutomationClient
+                      $window = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]HANDLE)
+                      $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::TabItem)
+                      $items = $window.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)
+                      $items.Count
+                      """
+                      count=int(subprocess.check_output(['powershell.exe','-NoProfile','-Command',script.replace('HANDLE',str(hwnd))],timeout=20))
+                      print('UIA tabs',key,count,flush=True)
+                      assert count==8,count
+                  check_tabs()
                   time.sleep(8)
                   start_idle=time.perf_counter()
                   first=sample()
@@ -179,6 +191,7 @@ jobs:
                   elapsed=time.perf_counter()-start_idle
                   private=sum(v[1] for v in last.values())/1048576
                   cpu=sum(v[0]-first.get(k,(0,))[0] for k,v in last.items())*100/elapsed
+                  check_tabs()
                   idle[key].append((private,cpu))
                   print('IDLE',key,private,cpu,len(first.keys()-last.keys()),flush=True)
               if 4<=i<12:
