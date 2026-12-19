@@ -10,7 +10,7 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 19
     steps:
       - shell: pwsh
         env:
@@ -26,6 +26,8 @@ jobs:
           Expand-Archive FireRust-Portable-x64.zip A
           
           Copy-Item A/FireRust/profile/prefs.js prefs.js
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o current.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'current compile' }
           $lines = Get-Content launcher.rs
           $filtered = @($lines | Where-Object { !$_.Contains('("image.mem.surfacecache.min_expiration_ms", 10000)') })
           if ($filtered.Count -ne ($lines.Count - 1)) { throw 'Unexpected expiry defaults' }
@@ -49,6 +51,7 @@ jobs:
           import shutil, threading, http.server
           profile=root/'profile'
           shutil.copytree(profile,root/'profileB')
+          shutil.copytree(profile,root/'profileC')
           profile.rename(root/'profileA')
           import io
           from PIL import Image
@@ -100,14 +103,14 @@ jobs:
                   </script>""")
           server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler)
           threading.Thread(target=server.serve_forever,daemon=True).start()
-          results = {'A': [], 'B': []}
-          metrics = {'A': [], 'B': []}
-          for i,key in enumerate('ABBA' + 'ABBA' + 'BAAB'):
+          results = {'A': [], 'B': [], 'C': []}
+          metrics = {'A': [], 'B': [], 'C': []}
+          for i,key in enumerate('CBA' + 'BAC' + 'ACB' + 'CBA' + 'ABC' + 'BCA' + 'CAB'):
               (root/('profile'+key)).rename(profile)
               paths=[f'/{i}/{n}' for n in range(8)]
               urls=[f'http://127.0.0.1:{server.server_port}'+p for p in paths]
               exe.unlink(missing_ok=True)
-              os.link(stock if key=='A' else candidate,exe)
+              os.link({'A':stock,'B':candidate,'C':Path('current.exe').resolve()}[key],exe)
               start = time.perf_counter()
               proc = subprocess.Popen([exe,*urls])
               while time.perf_counter()-start < 25:
@@ -132,7 +135,7 @@ jobs:
                   raise RuntimeError('No foreground test page')
               ms = round((time.perf_counter()-start)*1000)
               print(i,key,ms,flush=True)
-              if i>=4: results[key].append(ms)
+              if i>=3: results[key].append(ms)
               browser = psutil.Process(pid.value)
               assert proc.poll() in (None,0)
               assert (root/'profile/firerust-home.txt').exists()
@@ -150,7 +153,7 @@ jobs:
                       except psutil.NoSuchProcess:
                           continue
                   return cpu,round(private/1048576,2)
-              if i<4:
+              if i<3:
                   time.sleep(30)
               else:
                   before,m4 = snapshot()
@@ -173,12 +176,12 @@ jobs:
               browser.wait(20)
               assert proc.wait(20)==0
               time.sleep(1)
-              if i<4:
+              if i<3:
                   print('expiry',key,[line for line in (profile/'prefs.js').read_bytes().splitlines() if b'surfacecache.min_expiration_ms' in line])
               profile.rename(root/("profile"+key))
           print(results, {k:statistics.median(v) for k,v in results.items()})
           for k,v in metrics.items():
-              assert len(v)==4
+              assert len(v)==6
               print('samples',k,v)
               print('Private MiB 8s/38s idle CPU ms and switch ms',k,list(map(statistics.median,zip(*v))))
           '@ | Set-Content paint.py
