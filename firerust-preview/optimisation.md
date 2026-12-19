@@ -143,3 +143,9 @@ Next, compare visible logo startup on reused profiles with the packaged recovery
 [Packaged launcher test](https://github.com/gooddog594-svg/firerust/actions/runs/50415517775) swapped only the executable on one reused profile. Both ZIPs verified, Gecko and homepage hashes identical. After four warmups, 12 launches each in balanced order gave median visible logo times of 940 ms (0.18.2) and 923 ms (recovery build). All launchers exited successfully. The 17 ms difference is close to the screen sampling interval, so no speedup claimed.
 
 Next, test removing the redundant profile directory creation attempt on repeat portable launches while checking missing-directory recovery.
+
+## 19 December 2026, 00:11 London
+
+[Windows directory recovery and startup](https://github.com/gooddog594-svg/firerust/actions/runs/50415800211) passed. Skipping directory creation on repeat launches gave no measurable gain (1388.5 ms stock vs 1392 ms candidate, 12 launches each on one v0.18.2 profile). Reverted the optimisation and kept the missing-directory test.
+
+Next, test preservation of customised preferences when an interrupted move leaves a stale marker.
