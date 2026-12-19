@@ -108,6 +108,11 @@ jobs:
                   assert prefs.read_bytes()==original
                   if key=='B': assert set(marker.parent.glob('*.tmp'))==before
               if 4<=i<12: unchanged=marker.stat().st_mtime_ns
+              # Reset runner focus before starting the stopwatch after synthetic input.
+              user.keybd_event(18,0,0,0)
+              user.keybd_event(18,0,2,0)
+              user.SetForegroundWindow(ctypes.windll.kernel32.GetConsoleWindow())
+              time.sleep(.25)
               start = time.perf_counter()
               proc = subprocess.Popen([exe])
               while time.perf_counter()-start < 25:
