@@ -1,0 +1,179 @@
+name: Tab reactivation
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/tab-return.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: firerust-windows-optimise
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
+          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Portable-x64.zip
+          if ((Get-FileHash FireRust-Portable-x64.zip).Hash -ne '117fd06bcd39c1877e7c21940e66990cecef4dd5e4593d0140fdc08481b19606') { throw 'Runtime mismatch' }
+          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/launcher.rs",[Convert]::FromBase64String($src))
+          Expand-Archive FireRust-Portable-x64.zip A
+          
+          Copy-Item A/FireRust/profile/prefs.js prefs.js
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'compile' }
+          python -m pip install pillow==11.3.0 psutil==7.0.0
+          @'
+          import ctypes, subprocess, time, statistics, psutil
+          from pathlib import Path
+          from PIL import ImageGrab
+          user = ctypes.windll.user32
+          user.SetProcessDPIAware()
+          root = Path('A/FireRust').resolve()
+          exe = root / 'FireRust-Portable.exe'
+          import os
+          stock = exe.rename(root/'stock.exe')
+          candidate = Path('candidate.exe').resolve()
+          assert stock.read_bytes() != candidate.read_bytes()
+          print('bytes',stock.stat().st_size,candidate.stat().st_size)
+          import shutil, threading, http.server
+          profile=root/'profile'
+          shutil.copytree(profile,root/'profileB')
+          profile.rename(root/'profileA')
+          import io
+          from PIL import Image
+          jpeg=io.BytesIO()
+          Image.linear_gradient('L').resize((1536,1024)).convert('RGB').save(jpeg,'JPEG')
+          import queue
+          active=queue.Queue()
+          seen=set()
+          class Handler(http.server.BaseHTTPRequestHandler):
+              def log_message(self,*args): pass
+              def do_GET(self):
+                  if self.path.startswith('/active/'):
+                      active.put(self.path[7:])
+                      self.send_response(204)
+                      self.end_headers()
+                      return
+                  if self.path.startswith('/img/'):
+                      self.send_response(200)
+                      self.send_header('Content-Type','image/jpeg')
+                      self.end_headers()
+                      self.wfile.write(jpeg.getvalue())
+                      return
+                  if self.path.startswith('/ok/'):
+                      seen.add(self.path[3:])
+                      self.send_response(204)
+                      self.end_headers()
+                      return
+                  self.send_response(200)
+                  self.send_header('Content-Type','text/html')
+                  self.send_header('Cache-Control','no-store')
+                  self.end_headers()
+                  self.wfile.write(b"""<style>body{background:#ff7800}div{width:10px}</style><body><script>
+                  document.body.innerHTML='<div>FireRust</div>'.repeat(1000);
+                  Promise.all([0,1,2,3].map(async n=>{
+                      const img=new Image();
+                      img.src='/img'+location.pathname+'/'+n;
+                      img.style.cssText='position:fixed;width:20vw;top:30%;left:'+n*22+'vw';
+                      document.body.append(img);
+                      await img.decode();
+                      if(img.naturalWidth!==1536) throw Error('decode');
+                  })).then(()=>{
+                      if(document.querySelector('div').offsetWidth===10) fetch('/ok'+location.pathname);
+                  });
+                  document.addEventListener('visibilitychange',async ()=>{
+                      if(document.hidden)return;
+                      await Promise.all([...document.images].map(img=>img.decode()));
+                      requestAnimationFrame(()=>requestAnimationFrame(()=>fetch('/active'+location.pathname)));
+                  });
+                  </script>""")
+          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          results = {'A': [], 'B': []}
+          metrics = {'A': [], 'B': []}
+          for i,key in enumerate('ABBA' + 'ABBA' + 'BAAB'):
+              (root/('profile'+key)).rename(profile)
+              paths=[f'/{i}/{n}' for n in range(8)]
+              urls=[f'http://127.0.0.1:{server.server_port}'+p for p in paths]
+              exe.unlink(missing_ok=True)
+              os.link(stock if key=='A' else candidate,exe)
+              start = time.perf_counter()
+              proc = subprocess.Popen([exe,*urls])
+              while time.perf_counter()-start < 25:
+                  hwnd = user.GetForegroundWindow()
+                  pid = ctypes.c_ulong()
+                  user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+                  try:
+                      if pid.value and Path(psutil.Process(pid.value).exe()) == root/'runtime/firefox.exe':
+                          rect = (ctypes.c_long*4)()
+                          user.GetWindowRect(hwnd,rect)
+                          x,y,w,h = rect
+                          cx,cy = (x+w)//2,(y+h)//2
+                          img = ImageGrab.grab((cx-180,cy-120,cx+180,cy+180)).resize((90,75))
+                          if sum(r>210 and g<165 and b<100 for r,g,b in img.getdata())>20:
+                              response = ctypes.c_size_t()
+                              if user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response)):
+                                  break
+                  except (psutil.Error, OSError):
+                      pass
+                  time.sleep(.016)
+              else:
+                  raise RuntimeError('No foreground test page')
+              ms = round((time.perf_counter()-start)*1000)
+              print(i,key,ms,flush=True)
+              if i>=4: results[key].append(ms)
+              browser = psutil.Process(pid.value)
+              assert proc.poll() in (None,0)
+              assert (root/'profile/firerust-home.txt').exists()
+              time.sleep(max(0, 8 - (time.perf_counter()-start)))
+              assert time.perf_counter()-start < 8.3
+              assert set(paths)<=seen, (paths,seen)
+              def snapshot():
+                  cpu = {}
+                  private = 0
+                  for child in [browser]+browser.children(recursive=True):
+                      try:
+                          t = child.cpu_times()
+                          private += child.memory_info().private
+                          cpu[child.pid,child.create_time()] = t.user+t.system
+                      except psutil.NoSuchProcess:
+                          continue
+                  return cpu,round(private/1048576,2)
+              if i<4:
+                  time.sleep(30)
+              else:
+                  before,m4 = snapshot()
+                  time.sleep(30)
+                  after,m34 = snapshot()
+                  delta = sum(v-before.get(k,0) for k,v in after.items())
+                  assert user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response))
+                  while not active.empty(): active.get_nowait()
+                  times={}
+                  for _ in range(8):
+                      assert user.GetForegroundWindow()==hwnd
+                      tick=time.perf_counter()
+                      for vk,flags in [(17,0),(34,1),(34,3),(17,2)]:
+                          user.keybd_event(vk,0,flags,0)
+                      page=active.get(timeout=6)
+                      times[page]=round(1000*(time.perf_counter()-tick))
+                  assert set(times)==set(paths), times
+                  metrics[key].append((m4,m34,round(delta*1000),statistics.median(times.values())))
+              user.PostMessageW(hwnd,0x10,0,0)
+              browser.wait(20)
+              assert proc.wait(20)==0
+              time.sleep(1)
+              profile.rename(root/("profile"+key))
+          print(results, {k:statistics.median(v) for k,v in results.items()})
+          for k,v in metrics.items():
+              assert len(v)==4
+              print('samples',k,v)
+              print('Private MiB 8s/38s idle CPU ms and switch ms',k,list(map(statistics.median,zip(*v))))
+          '@ | Set-Content paint.py
+          python paint.py
