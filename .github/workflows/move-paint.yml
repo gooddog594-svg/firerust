@@ -125,12 +125,25 @@ jobs:
                   setInterval(()=>{window.result='probe-'+(++ticks)+'-'+data.reduce((s,x)=>s+x.i,0)},100);
                   </script>""")
                   (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
-              if 14<=i<38: unchanged=marker.stat().st_mtime_ns
+              launch=exe
+              environment=os.environ.copy()
+              if 14<=i<38:
+                  unchanged=marker.stat().st_mtime_ns
+                  launch=root/'FireRust.exe'
+                  shutil.copyfile(exe,launch)
+                  local=root.parent/'LocalData'
+                  installed=local/'FireRust/profile'
+                  if not installed.exists():
+                      shutil.copytree(root/'profile',installed)
+                      (installed/'firerust-home.txt').unlink()
+                  environment['LOCALAPPDATA']=str(local)
+                  portable_snapshot=prefs.read_bytes()
+                  old_stamp=(installed/'prefs.js').stat().st_mtime_ns
               start = time.perf_counter()
               first_window=None
               opened=time.time()
               urls=[page.as_uri()+'?tab='+str(t) for t in range(8)] if 4<=i<14 else []
-              proc = subprocess.Popen([exe,*urls])
+              proc = subprocess.Popen([launch,*urls],env=environment)
               if 14<=i<38:
                   assert proc.wait(10)==0
                   exits[key].append(round(1000*(time.perf_counter()-start),2))
@@ -241,6 +254,11 @@ jobs:
               browser.wait(20)
               proc.wait(20)
               time.sleep(3)
+              if 14<=i<38:
+                  assert prefs.read_bytes()==portable_snapshot
+                  assert (installed/'prefs.js').stat().st_mtime_ns!=old_stamp
+                  assert sentinel in (installed/'prefs.js').read_bytes()
+                  assert not (installed/'firerust-home.txt').exists()
               if 4<=i<38: assert unchanged==marker.stat().st_mtime_ns
               if n: assert sentinel in prefs.read_bytes()
               assert marker.read_bytes().decode().removeprefix('\\\\?\\')==str(root)
