@@ -20,6 +20,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if ([DateTimeOffset]::UtcNow.AddMinutes(26) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside installer test window' }
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
@@ -51,6 +52,10 @@ jobs:
             Copy-Item -LiteralPath "source/firerust-preview/$file" -Destination .
           }
           (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
+          rustc --test --edition=2021 -D warnings -o installed-profile-tests.exe portable-launcher.rs
+          if ($LASTEXITCODE) { throw 'Profile test compilation failed' }
+          .\installed-profile-tests.exe --exact installed_homepage_migration_preserves_utf8_bom
+          if ($LASTEXITCODE) { throw 'Installed profile regression' }
           rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Rust compilation failed' }
           if (!(Test-Path -LiteralPath MozillaSetup.exe)) {
