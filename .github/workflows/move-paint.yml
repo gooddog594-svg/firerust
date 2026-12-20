@@ -28,7 +28,7 @@ jobs:
           Copy-Item A/FireRust/profile/prefs.js prefs.js
           rustc --test --cfg portable_defaults --edition=2021 -D warnings -o checks.exe launcher.rs
           if ($LASTEXITCODE) { throw 'test compilation' }
-          .\checks.exe
+          .\checks.exe --nocapture
           if ($LASTEXITCODE) { throw 'preference regression' }
           rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
