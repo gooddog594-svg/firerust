@@ -30,8 +30,8 @@ jobs:
           $originalRuntime = (Get-FileHash "$app\runtime\xul.dll").Hash
           $originalBrowser = (Get-FileHash "$app\runtime\firefox.exe").Hash
           Copy-Item "$app\FireRust.exe" stock.exe
-          gh run download 50648907541 -R $env:GITHUB_REPOSITORY -n windows-x64 -D verified
-          if ($LASTEXITCODE -or (Get-FileHash verified/FireRust-Setup-x64.exe).Hash -ne '6a97e5cf38d43ddb2408ccfea863ec57c7a323c40370c5f16a78ace84a9f5da7') { throw 'Candidate installer mismatch' }
+          gh run download 50671730585 -R $env:GITHUB_REPOSITORY -n windows-x64 -D verified
+          if ($LASTEXITCODE -or (Get-FileHash verified/FireRust-Setup-x64.exe).Hash -ne '165a023ee7457a4fa0dd640953ec39c7ae7beb1c71d2f045115dc8f84023afb5') { throw 'Candidate installer mismatch' }
           $upgrade = Start-Process .\verified\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($upgrade.ExitCode -or (Get-FileHash $prefs).Hash -ne $originalPrefs -or (Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime or installed preferences changed' }
           Copy-Item "$app\FireRust.exe" candidate.exe
@@ -157,7 +157,7 @@ jobs:
               threading.Thread(target=server.serve_forever,daemon=True).start()
               url='http://127.0.0.1:'+str(server.server_port)
               results={k:[] for k in builds}
-              for i,arm in enumerate('ABBA'+'BAABABBA'):
+              for i,arm in enumerate('BAAB'+'ABBABAAB'):
                   assert snapshot()[2]==0
                   shutil.copyfile(builds[arm],exe)
                   hwnd,browser,paint=start_browser()
