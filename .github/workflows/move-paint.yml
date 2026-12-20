@@ -92,6 +92,17 @@ jobs:
               assert prefs.read_bytes()==expected
           finally:
               prefs.chmod(stat.S_IWRITE)
+          for field in (b'browser.startup.homepage',b'image.mem.surfacecache.size_factor',b'browser.newtabpage.enabled'):
+              lines=expected.splitlines(keepends=True)
+              incomplete=b''.join(line for line in lines if not line.startswith(b'user_pref("'+field+b'",'))
+              assert incomplete!=expected
+              prefs.write_bytes(incomplete)
+              for attempt in range(2):
+                  old=prefs.stat().st_ino
+                  subprocess.run([base/'FireRust.exe','--initialize-homepage'],env=dict(os.environ,LOCALAPPDATA=str(base)),check=True,timeout=10)
+                  assert (prefs.stat().st_ino!=old)==(attempt==0)
+                  assert prefs.read_bytes().count(b'user_pref("'+field+b'",')==1
+              print('Restored once',field)
           roots={'A':root,'B':Path('B/FireRust').resolve()}
           shutil.copytree(root,roots['B'])
           shutil.copyfile(candidate,exe)
@@ -145,7 +156,7 @@ jobs:
                   (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
               launch=exe
               environment=os.environ.copy()
-              installed_trial=14<=i<38 and ((i-14)//2)%4 in (1,2)
+              installed_trial=14<=i<38 and ((i-14)//2)%4 in (0,3)
               if 14<=i<38: unchanged=marker.stat().st_mtime_ns
               if installed_trial:
                   unchanged=marker.stat().st_mtime_ns
