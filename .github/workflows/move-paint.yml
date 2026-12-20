@@ -1,4 +1,4 @@
-name: Verified installed candidate startup comparison
+name: Reversed installed candidate startup comparison
 on:
   push:
     branches: [windows-preview]
@@ -56,7 +56,7 @@ jobs:
           cpu={k:[] for k in results}
           sentinel=b'user_pref("firerust.test.reused", 731);'
           with prefs.open('ab') as f: f.write(b'\n'+sentinel+b'\n')
-          for i,key in enumerate('ABBA'+'BAABABBA'*3):
+          for i,key in enumerate('BAAB'+'ABBA BAAB'.replace(' ','')*3):
               shutil.copyfile(builds[key],exe)
               assert exe.read_bytes()==builds[key].read_bytes()
               first_window=None
