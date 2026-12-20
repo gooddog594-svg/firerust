@@ -33,10 +33,9 @@ jobs:
           import psutil
           from selenium import webdriver
           from selenium.webdriver.firefox.service import Service
-          from selenium.webdriver.support.ui import WebDriverWait
 
           PREF = "dom.min_background_timeout_value"
-          CANDIDATE = 1500
+          CANDIDATE = 5000
           local = Path(os.environ["LOCALAPPDATA"])
           installed = local / "FireRust/profile"
           runtime = local / "Programs/FireRust/runtime/firefox.exe"
@@ -88,7 +87,7 @@ jobs:
                       with d.context("chrome"):
                           setting=d.execute_script("return Services.prefs.getIntPref(arguments[0],-1)",PREF)
                       if key=="B": assert setting==CANDIDATE
-                      else: assert 0<setting<CANDIDATE, setting
+                      else: assert setting==10000, setting
                       d.get(url+"/idle")
                       foreground=d.current_window_handle
                       tabs=[]
@@ -111,8 +110,8 @@ jobs:
                           returns.append(1000*(time.perf_counter()-start))
                           assert result[0]=='visible' and result[1]=='rgb(12, 34, 56)' and result[2]>0,result
                           ticks.append(result[2])
-                          count=result[2]
-                          WebDriverWait(d,2,poll_frequency=.05).until(lambda x:x.execute_script('return window.ticks')>count)
+                          delay=d.execute_async_script("const start=performance.now(), done=arguments[0]; setTimeout(()=>done(performance.now()-start),50)")
+                          assert 0<=delay<2000,delay
                       d.switch_to.window(foreground)
                       for tab in tabs:
                           d.switch_to.window(tab); d.close()
