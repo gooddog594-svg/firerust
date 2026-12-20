@@ -279,7 +279,7 @@ jobs:
               Write-Host "Logo rendered on $url"
             } finally { $image.Dispose() }
           }
-      - name: Verify x64 Gecko and SpiderMonkey through installed launcher
+      - name: Verify x64 Gecko and SpiderMonkey through non-resident installed launcher
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing.Common
