@@ -79,9 +79,6 @@ jobs:
           shutil.copyfile(candidate,exe)
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
-          home=(root/'home/home.html').read_bytes()
-          contained=home.replace(b'body {',b'body { contain: layout paint;')
-          assert contained!=home
           counts={'A':0,'B':0}
           for i,key in enumerate('BAAB' + 'AB' + 'BAAB' + 'ABBA' + 'BAAB' + 'ABBA' + 'ABBABAABBAABABBA' + 'BBBB'):
               root=roots[key]
@@ -99,7 +96,6 @@ jobs:
                       marker.write_bytes(b'\xef\xbb\xbf'+marker.read_bytes()+b'\r\n')
                   root=root.rename(root.with_name(('Caf\u00e9 #50%' if n%2 else 'Test \u65e5 #25%')))
                   roots[key]=root
-              (root/'home/home.html').write_bytes(contained if key=='B' else home)
               exe=root/'FireRust-Portable.exe'
               import stat
               prefs=root/'profile/prefs.js'
@@ -253,6 +249,13 @@ jobs:
           print('Paired paint differences ms', [b-a for a,b in zip(results['A'],results['B'])])
           print('Launcher exit ms',exits,{k:statistics.median(v) for k,v in exits.items()})
           print('Visible window ms',visible,'remaining ms',{k:[a-b for a,b in zip(results[k],visible[k])] for k in results})
+          for damage in (bytes([255,254]), b'a'+bytes(1)+b'b', b'x'*(8*1024*1024), b''):
+              marker.write_bytes(damage)
+              saved=prefs.read_bytes()
+              assert subprocess.run([exe,'-headless','-version'],timeout=30).returncode==0
+              assert prefs.read_bytes()==saved and sentinel in saved
+              assert marker.read_bytes().decode().endswith(str(root))
+              print('Repaired marker',len(damage))
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
           python paint.py
