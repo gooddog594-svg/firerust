@@ -47,6 +47,7 @@ jobs:
           assert stock.read_bytes() != candidate.read_bytes()
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
           idle = {"A": [], "B": []}
+          exits={'A':[], 'B':[]}
           results = {'A': [], 'B': []}
           import shutil
           # Sample settled CPU without blocked-write probes in timed trials.
@@ -128,6 +129,9 @@ jobs:
               opened=time.time()
               urls=[page.as_uri()+'?tab='+str(t) for t in range(8)] if 4<=i<14 else []
               proc = subprocess.Popen([exe,*urls])
+              if 14<=i<22:
+                  assert proc.wait(10)==0
+                  exits[key].append(round(1000*(time.perf_counter()-start),2))
               while time.perf_counter()-start < 25:
                   target=user.FindWindowW("MozillaWindowClass",None)
                   if target and target!=user.GetForegroundWindow() and user.IsWindowVisible(target):
@@ -236,6 +240,7 @@ jobs:
               assert (root/'home/home.html').as_uri().encode() in (root/'profile/prefs.js').read_bytes()
           print('Median private MiB and CPU % of one core', {k:list(map(statistics.median,zip(*v))) for k,v in idle.items()})
           print('Paired paint differences ms', [b-a for a,b in zip(results['A'],results['B'])])
+          print('Launcher exit ms',exits,{k:statistics.median(v) for k,v in exits.items()})
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
           python paint.py
