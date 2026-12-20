@@ -142,17 +142,22 @@ def measure(url, baseline, profile):
 
 def measure_images(url, baseline, profile, warmup=False):
     import shutil
-    package = Path("source/FireRust").resolve()
-    shutil.copytree(package / "profile", profile, dirs_exist_ok=True)
+    installed = os.getenv("FIRERUST_INSTALLED_EXPIRY")
+    if installed:
+        package = Path(os.environ["LOCALAPPDATA"]) / "Programs/FireRust"
+    else:
+        package = Path("source/FireRust").resolve()
+        shutil.copytree(package / "profile", profile, dirs_exist_ok=True)
     options = webdriver.FirefoxOptions()
     options.binary_location = str(package / "runtime/firefox.exe")
     for arg in ("-headless", "-profile", str(profile)):
         options.add_argument(arg)
     limited = os.getenv("FIRERUST_CAP")
-    expiry = 10000 if baseline or limited else 3000
+    expiry = 10000 if baseline or limited else int(installed or 3000)
     if limited and not baseline:
         options.set_preference("image.mem.surfacecache.max_size_kb", int(limited))
-    options.set_preference("image.mem.surfacecache.min_expiration_ms", expiry)
+    if not (installed and baseline):
+        options.set_preference("image.mem.surfacecache.min_expiration_ms", expiry)
     options.set_preference("image.mem.surfacecache.size_factor", 8)
     options.set_preference("javascript.options.compact_on_user_inactive_delay", 15000)
     with webdriver.Firefox(options=options, service=Service(service_args=["--allow-system-access"])) as browser:
@@ -265,6 +270,17 @@ if os.getenv("FIRERUST_FEEDS"):
 with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}/"
+    if os.getenv("FIRERUST_INSTALLED_EXPIRY"):
+        import shutil
+        source = Path(os.environ["LOCALAPPDATA"]) / "FireRust/profile"
+        assert (source / "prefs.js").is_file()
+        for index, arm in enumerate("ABBA" + "BAABABBA"):
+            with tempfile.TemporaryDirectory() as tmp:
+                profile = Path(tmp) / "profile"
+                shutil.copytree(source, profile)
+                measure_images(url, arm == "A", profile, warmup=index < 4)
+        server.shutdown()
+        raise SystemExit(0)
     order = [True, False, False, True]
     if os.getenv("FIRERUST_IMAGES"):
         with tempfile.TemporaryDirectory() as profile:
