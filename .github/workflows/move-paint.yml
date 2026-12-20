@@ -307,6 +307,17 @@ jobs:
               assert marker.read_bytes().decode().endswith(str(root))
               if i>=4: damaged[k].append(counters[1]/1048576)
           print('Damaged marker MiB',damaged,{k:statistics.median(v) for k,v in damaged.items()})
+          shutil.copyfile(candidate,exe)
+          for missing in (False,True):
+              if missing: marker.unlink()
+              root=root.rename(root.with_name('Moved #'+str(missing)))
+              marker=root/'profile/firerust-home.txt'
+              prefs=root/'profile/prefs.js'
+              exe=root/exe.name
+              assert subprocess.run([exe,'-headless','-version'],timeout=30).returncode==0
+              assert prefs.read_bytes()==saved
+              assert marker.read_bytes().decode().endswith(str(root))
+              print('Moved custom profile preserved',missing)
           for mode,data in modes.items():
               assert all(len(v)==6 for v in data.values())
               print(mode,data,{k:statistics.median(v) for k,v in data.items()})
