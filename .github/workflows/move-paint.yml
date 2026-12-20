@@ -1,4 +1,4 @@
-name: Reversed installed candidate startup comparison
+name: Installed desktop no-wait process footprint
 on:
   push:
     branches: [windows-preview]
@@ -36,12 +36,32 @@ jobs:
           if ($upgrade.ExitCode -or (Get-FileHash $prefs).Hash -ne $originalPrefs -or (Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime or installed preferences changed' }
           Copy-Item "$app\FireRust.exe" candidate.exe
           Write-Host "PASS identical xul and firefox binaries, installed preferences unchanged"
+          gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=4386637aef4640b649a6d8210ad1b1bf14877647" -H "Accept: application/vnd.github.raw+json" > launcher.rs
+          if ($LASTEXITCODE) { throw 'Candidate source unavailable' }
+          @'
+          from pathlib import Path
+          p=Path('launcher.rs')
+          source=p.read_text(encoding='utf-8')
+          old='    let mut child = Command::new(browser)\n        .arg("-wait-for-browser")'
+          new='''    let mut command = Command::new(browser);
+              if !installed || !desktop {
+                  command.arg("-wait-for-browser");
+              }
+              let mut child = command'''
+          new=new.replace('\n    ','\n')
+          assert source.count(old)==1
+          p.write_text(source.replace(old,new),encoding='utf-8')
+          '@ | Set-Content -Encoding utf8NoBOM patch.py
+          python patch.py
+          if ($LASTEXITCODE) { throw 'Source patch failed' }
+          rustc --edition=2021 -D warnings -C opt-level=s -o no-wait.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'No-wait candidate did not compile' }
           python -m pip install pillow==11.3.0 psutil==7.0.0
           if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
           @'
           import ctypes, subprocess, time, statistics, psutil
           from pathlib import Path
-          from PIL import ImageGrab
+          from PIL import ImageGrab, Image
           user = ctypes.windll.user32
           user.SetProcessDPIAware()
           import os, shutil
@@ -49,14 +69,27 @@ jobs:
           root=local/'Programs/FireRust'
           prefs=local/'FireRust/profile/prefs.js'
           exe=root/'FireRust.exe'
-          builds={'A':Path('stock.exe'),'B':Path('candidate.exe')}
+          builds={'A':Path('stock.exe'),'B':Path('candidate.exe'),'C':Path('no-wait.exe')}
           assert builds['A'].read_bytes()!=builds['B'].read_bytes()
-          results={k:[] for k in 'AB'}
+          results={k:[] for k in 'ABC'}
           memory={k:[] for k in results}
           cpu={k:[] for k in results}
           sentinel=b'user_pref("firerust.test.reused", 731);'
           with prefs.open('ab') as f: f.write(b'\n'+sentinel+b'\n')
-          for i,key in enumerate('BAAB'+'ABBA BAAB'.replace(' ','')*3):
+          counts={k:[] for k in builds}
+          def snapshot():
+              ram=0; cpu={}; count=0
+              for process in psutil.process_iter(['exe','pid']):
+                  try:
+                      name=process.info['exe']
+                      if not name or not Path(name).is_relative_to(root/'runtime'): continue
+                      ram+=process.memory_info().private
+                      t=process.cpu_times()
+                      cpu[(process.pid,process.create_time())]=t.user+t.system
+                      count+=1
+                  except (psutil.NoSuchProcess,psutil.AccessDenied): continue
+              return ram/1048576,cpu,count
+          for i,key in enumerate('ABCCBA'+'ABCACBBACBCACABCBA'):
               shutil.copyfile(builds[key],exe)
               assert exe.read_bytes()==builds[key].read_bytes()
               first_window=None
@@ -101,33 +134,41 @@ jobs:
                   raise RuntimeError((i,key,proc.poll(),title.value,'No foreground Gecko logo'))
               ms=round((time.perf_counter()-start)*1000)
               browser=psutil.Process(pid.value)
-              if i>=4: results[key].append(ms)
+              if i>=6: results[key].append(ms)
               print(i,key,first_window,ms,flush=True)
-              def sample():
-                  procs=[browser]+browser.children(recursive=True)
-                  ram=seconds=0
-                  for child in procs:
-                      try:
-                          ram+=child.memory_info().private
-                          t=child.cpu_times()
-                          seconds+=t.user+t.system
-                      except psutil.NoSuchProcess:
-                          continue
-                  return ram/1048576,seconds
               time.sleep(3)
-              _,before=sample()
-              time.sleep(5)
-              ram,after=sample()
-              if after<before: raise RuntimeError('CPU counter reset')
-              if i>=4:
-                  memory[key].append(ram)
-                  cpu[key].append(after-before)
+              _,before,_=snapshot()
+              samples=[]; used=0
+              for _ in range(5):
+                  time.sleep(1)
+                  ram,after,count=snapshot()
+                  samples.append((ram,count))
+                  used+=sum(max(0,v-before.get(k,0)) for k,v in after.items())
+                  before=after
+              if i>=6:
+                  memory[key].append(statistics.median(x[0] for x in samples))
+                  counts[key].append(statistics.median(x[1] for x in samples))
+                  cpu[key].append(used)
               user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
-              time.sleep(2)
+              for _ in range(30):
+                  if snapshot()[2]==0: break
+                  time.sleep(.25)
+              assert snapshot()[2]==0,'Runtime process leaked'
+              time.sleep(1)
               assert sentinel in prefs.read_bytes()
+          shutil.copyfile(builds["C"],exe)
+          html=Path('render.html').resolve()
+          html.write_text('<style>html,body{margin:0;background:rgb(8,8,8)}#mark{width:200px;height:200px;background:red}.ok{background:rgb(12,180,74)!important}</style><div id="mark"></div><script>if([1,2,3].reduce((a,b)=>a+b)==6 && document.querySelector("#mark").offsetWidth==200)document.querySelector("#mark").classList.add("ok")</script>',encoding='utf-8')
+          shot=Path('render.png').resolve()
+          task=subprocess.run([str(exe),'-headless','-window-size','800,600','-screenshot',str(shot),'-url',html.as_uri()],timeout=90)
+          assert task.returncode==0 and shot.is_file()
+          with Image.open(shot) as img:
+              assert all(abs(a-b)<=3 for a,b in zip(img.convert('RGB').getpixel((80,80)),(12,180,74)))
+          assert sentinel in prefs.read_bytes()
+          print('PASS retained command-line launch and JS/CSS')
           shutil.copyfile(builds["B"],exe)
-          for label,values in [('private MiB',memory),('5s process CPU seconds',cpu)]:
+          for label,values in [('all runtime private MiB',memory),('runtime process count',counts),('5s process CPU seconds',cpu)]:
               print(label,{k:statistics.median(v) for k,v in values.items()})
           print(results,{k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
