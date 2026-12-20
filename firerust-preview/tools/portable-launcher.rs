@@ -29,6 +29,7 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     let url = homepage_url(folder);
     let path = profile.join("prefs.js");
     // Leave room for defaults and the escaped homepage before reading the file.
+    let mut changed = false;
     let mut prefs = match fs::File::open(&path).and_then(|mut file| {
         use std::io::Read;
         let mut data = String::new();
@@ -45,11 +46,12 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
             let seed = include_str!("prefs.js");
             #[cfg(not(portable_defaults))]
             let seed = "";
+            changed = true;
             seed.to_owned()
         }
         Err(e) => return Err(e),
     };
-    replace_setting(&mut prefs,
+    changed |= replace_setting(&mut prefs,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 300000);"#,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 60000);"#,
     );
@@ -61,21 +63,25 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
     ] {
         let prefix = format!("user_pref(\"{name}\",");
         if !prefs.lines().any(|line| line.trim_start().starts_with(&prefix)) {
+            changed = true;
             prefs.push_str(&format!("\n{prefix} {value});\n"));
         }
     }
     let dashboard = r#"user_pref("browser.newtabpage.enabled", true);"#;
     let blank = r#"user_pref("browser.newtabpage.enabled", false);"#;
-    if !replace_setting(&mut prefs, dashboard, blank)
-        && !prefs.lines().any(|line| line.trim() == blank) {
+    changed |= replace_setting(&mut prefs, dashboard, blank);
+    if !prefs.lines().any(|line| line.trim() == blank) {
+        changed = true;
         prefs.push_str(&format!("\n{blank}\n"));
     }
     let key = "user_pref(\"browser.startup.homepage\",";
     let setting = format!("{key} \"{url}\");");
-    if !replace_setting(&mut prefs, &format!("{key} \"about:blank\");"), &setting)
-        && !prefs.lines().any(|line| line.trim_start().starts_with(key)) {
+    changed |= replace_setting(&mut prefs, &format!("{key} \"about:blank\");"), &setting);
+    if !prefs.lines().any(|line| line.trim_start().starts_with(key)) {
+        changed = true;
         prefs.push_str(&format!("\n{setting}\n"));
     }
+    if !changed { return Ok(()); }
     write_prefs(profile, &[&prefs])
 }
 
