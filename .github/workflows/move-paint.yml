@@ -79,6 +79,9 @@ jobs:
           shutil.copyfile(candidate,exe)
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
+          home=(root/'home/home.html').read_bytes()
+          contained=home.replace(b'body {',b'body { contain: layout paint;')
+          assert contained!=home
           counts={'A':0,'B':0}
           for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'ABBA' + 'BAAB' + 'BBBB'):
               root=roots[key]
@@ -96,6 +99,7 @@ jobs:
                       marker.write_bytes(b'\xef\xbb\xbf'+marker.read_bytes()+b'\r\n')
                   root=root.rename(root.with_name(('Caf\u00e9 #50%' if n%2 else 'Test \u65e5 #25%')))
                   roots[key]=root
+              (root/'home/home.html').write_bytes(contained if key=='B' else home)
               exe=root/'FireRust-Portable.exe'
               import stat
               prefs=root/'profile/prefs.js'
