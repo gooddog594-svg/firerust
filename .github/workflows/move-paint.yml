@@ -1,4 +1,4 @@
-name: Reversed installed eight-tab sustained CPU check
+name: Settled desktop idle and eight-tab CPU comparison
 on:
   push:
     branches: [windows-preview]
@@ -10,13 +10,13 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 23
+    timeout-minutes: 30
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(24) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(31) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside benchmark window' }
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
@@ -157,7 +157,7 @@ jobs:
               threading.Thread(target=server.serve_forever,daemon=True).start()
               url='http://127.0.0.1:'+str(server.server_port)
               results={k:[] for k in builds}
-              for i,arm in enumerate('BAAB'+'ABBABAAB'):
+              for i,arm in enumerate('ABBA'+'BAABABBA'):
                   assert snapshot()[2]==0
                   shutil.copyfile(builds[arm],exe)
                   hwnd,browser,paint=start_browser()
@@ -168,7 +168,7 @@ jobs:
                       assert d.capabilities['moz:processID']==browser.pid
                       first=d.current_window_handle
                       assert d.current_url.endswith('/home/home.html'),d.current_url
-                      time.sleep(3);one=observe(12)
+                      time.sleep(30);one=observe(25)
                       tabs=[]
                       for index in range(1,9):
                           d.switch_to.new_window('tab')
@@ -179,7 +179,7 @@ jobs:
                       d.switch_to.window(first)
                       time.sleep(5)
                       assert logo(hwnd),'Missing homepage logo'
-                      eight=observe(30)
+                      eight=observe(20)
                       returns=[]
                       for index,tab in enumerate(tabs,1):
                           start=time.perf_counter()
