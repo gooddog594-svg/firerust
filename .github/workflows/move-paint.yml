@@ -1,4 +1,4 @@
-name: Installed profile BOM preservation
+name: Verified installed candidate startup comparison
 on:
   push:
     branches: [windows-preview]
@@ -24,89 +24,112 @@ jobs:
           if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw 'Runtime mismatch' }
           $setup = Start-Process .\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode) { throw 'Install failed' }
-          gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" > launcher.rs
-          if ($LASTEXITCODE) { throw 'Source fetch failed' }
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
+          $originalPrefs = (Get-FileHash $prefs).Hash
+          $originalRuntime = (Get-FileHash "$app\runtime\xul.dll").Hash
+          $originalBrowser = (Get-FileHash "$app\runtime\firefox.exe").Hash
+          Copy-Item "$app\FireRust.exe" stock.exe
+          gh run download 50645557658 -R $env:GITHUB_REPOSITORY -n windows-x64 -D verified
+          if ($LASTEXITCODE -or (Get-FileHash verified/FireRust-Setup-x64.exe).Hash -ne 'dbb27afe11529663452832f524a1d974c545bba5fc1181b82238c3cbaacb56e7') { throw 'Candidate installer mismatch' }
+          $upgrade = Start-Process .\verified\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($upgrade.ExitCode -or (Get-FileHash $prefs).Hash -ne $originalPrefs -or (Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime or installed preferences changed' }
+          Copy-Item "$app\FireRust.exe" candidate.exe
+          Write-Host "PASS identical xul and firefox binaries, installed preferences unchanged"
+          python -m pip install pillow==11.3.0 psutil==7.0.0
+          if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
           @'
+          import ctypes, subprocess, time, statistics, psutil
           from pathlib import Path
-          path=Path('launcher.rs')
-          source=path.read_text(encoding='utf-8')
-          first='    changed |= replace_setting(&mut prefs,\n        r#"user_pref("browser.tabs'
-          second='    write_prefs(profile, &[&prefs])\n}'
-          assert source.count(first)==1 and source.count(second)==1
-          source=source.replace(first,r'''    // Windows text editors may leave a UTF-8 BOM on the first preference.
-              // Match the first line without treating the BOM as part of its key.
-              let had_bom = prefs.starts_with('\u{feff}');
-              if had_bom { drop(prefs.drain(..'\u{feff}'.len_utf8())); }
-              changed |= replace_setting(&mut prefs,
-                  r#"user_pref("browser.tabs''')
-          source=source.replace(second,r'''    if had_bom {
-                  write_prefs(profile, &["\u{feff}", &prefs])
-              } else {
-                  write_prefs(profile, &[&prefs])
-              }
-          }''')
-          path.write_text(source,encoding='utf-8')
-          '@ | Set-Content -Encoding utf8NoBOM patch.py
-          python patch.py
-          if ($LASTEXITCODE) { throw 'Could not prepare candidate' }
-          rustc --edition=2021 -D warnings -C opt-level=s -o candidate.exe launcher.rs
-          if ($LASTEXITCODE) { throw 'Candidate compile failed' }
-          python -m pip install --quiet selenium psutil==6.1.1
-          if ($LASTEXITCODE) { throw 'Test dependencies unavailable' }
-          @'
-          import os, re, shutil, subprocess, tempfile
-          from pathlib import Path
-          from selenium import webdriver
-          from selenium.webdriver.firefox.service import Service
+          from PIL import ImageGrab
+          user = ctypes.windll.user32
+          user.SetProcessDPIAware()
+          import os, shutil
           local=Path(os.environ['LOCALAPPDATA'])
           root=local/'Programs/FireRust'
           prefs=local/'FireRust/profile/prefs.js'
           exe=root/'FireRust.exe'
-          stock=Path('stock.exe')
-          shutil.copyfile(exe,stock)
-          original=prefs.read_bytes()
-          rest=re.sub(rb'(?m)^user_pref\("browser\.startup\.homepage",[^\r\n]*\r?\n',b'',original)
-          key=b'user_pref("browser.startup.homepage",'
-          assert key not in rest
-          bom=b'\xef\xbb\xbf'
-          custom=b'user_pref("browser.startup.homepage", "about:robots");'
-          blank=b'user_pref("browser.startup.homepage", "about:blank");'
-          builds={'A':stock,'B':Path('candidate.exe')}
-          failures={'A':0,'B':0}
-          with tempfile.TemporaryDirectory() as temp:
-              for index,arm in enumerate('ABBA'):
-                  shutil.copyfile(builds[arm],exe)
-                  for case,value in [('custom',custom),('seed',blank)]:
-                      isolated=Path(temp)/str(index)/case
-                      target=isolated/'FireRust/profile'
-                      target.mkdir(parents=True)
-                      fixture=bom+value+b'\r\n'+rest
-                      file=target/'prefs.js'
-                      file.write_bytes(fixture)
-                      env=os.environ.copy(); env['LOCALAPPDATA']=str(isolated)
-                      out=subprocess.run([str(exe),'--initialize-homepage'],env=env,timeout=15)
-                      assert out.returncode==0
-                      actual=file.read_bytes()
-                      rows=[line for line in actual.removeprefix(bom).splitlines() if line.startswith(key)]
-                      passed=actual.startswith(bom) and len(rows)==1 and (actual==fixture if case=='custom' else rows[0].endswith(b'/home/home.html");'))
-                      print(arm,case,'preserved' if passed else 'changed or duplicate', 'rows',len(rows),flush=True)
-                      failures[arm]+=not passed
-                      if arm=='B':
-                          assert passed
-                          # Check the engine actually accepts the resulting first-line preference.
-                          opt=webdriver.FirefoxOptions()
-                          opt.binary_location=str(root/'runtime/firefox.exe')
-                          opt.add_argument('-headless');opt.add_argument('-profile');opt.add_argument(str(target))
-                          with webdriver.Firefox(options=opt,service=Service(service_args=['--allow-system-access'])) as browser:
-                              with browser.context('chrome'):
-                                  home=browser.execute_script('return Services.prefs.getStringPref("browser.startup.homepage")')
-                              assert home=='about:robots' if case=='custom' else home.endswith('/home/home.html'),home
-                              browser.get('data:text/html,<style>p{color:rgb(12,34,56)}</style><p>test</p>')
-                              assert browser.execute_script('return getComputedStyle(document.querySelector("p")).color')=='rgb(12, 34, 56)'
-          shutil.copyfile(stock,exe)
-          assert prefs.read_bytes()==original
-          assert failures['B']==0 and failures['A']>0,failures
-          print('PROFILE RESULT',failures,flush=True)
-          '@ | Set-Content -Encoding utf8NoBOM profile-test.py
-          python -u profile-test.py
-          if ($LASTEXITCODE) { throw 'Profile test failed' }
+          builds={'A':Path('stock.exe'),'B':Path('candidate.exe')}
+          assert builds['A'].read_bytes()!=builds['B'].read_bytes()
+          results={k:[] for k in 'AB'}
+          memory={k:[] for k in results}
+          cpu={k:[] for k in results}
+          sentinel=b'user_pref("firerust.test.reused", 731);'
+          with prefs.open('ab') as f: f.write(b'\n'+sentinel+b'\n')
+          for i,key in enumerate('ABBA'+'BAABABBA'*3):
+              shutil.copyfile(builds[key],exe)
+              assert exe.read_bytes()==builds[key].read_bytes()
+              first_window=None
+              start=time.perf_counter()
+              proc=subprocess.Popen([exe])
+              assert proc.wait(10)==0
+              while time.perf_counter()-start < 25:
+                  target=user.FindWindowW("MozillaWindowClass",None)
+                  if target and target!=user.GetForegroundWindow() and user.IsWindowVisible(target):
+                      owner=ctypes.c_ulong()
+                      user.GetWindowThreadProcessId(target,ctypes.byref(owner))
+                      try:
+                          if Path(psutil.Process(owner.value).exe())==root/'runtime/firefox.exe':
+                              user.keybd_event(18,0,0,0)
+                              user.keybd_event(18,0,2,0)
+                              user.SetForegroundWindow(target)
+                      except psutil.Error:
+                          pass
+                  hwnd = user.GetForegroundWindow()
+                  pid = ctypes.c_ulong()
+                  user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+                  try:
+                      if pid.value and Path(psutil.Process(pid.value).exe()) == root/'runtime/firefox.exe':
+                          if first_window is None and user.IsWindowVisible(hwnd):
+                              first_window=round((time.perf_counter()-start)*1000)
+                          rect = (ctypes.c_long*4)()
+                          user.GetWindowRect(hwnd,rect)
+                          x,y,w,h = rect
+                          cx,cy = (x+w)//2,(y+h)//2
+                          img = ImageGrab.grab((cx-180,cy-120,cx+180,cy+180)).resize((90,75))
+                          if sum(r>210 and g<165 and b<100 for r,g,b in img.getdata())>20:
+                              response = ctypes.c_size_t()
+                              if user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response)):
+                                  break
+                  except (psutil.Error, OSError):
+                      pass
+                  time.sleep(.008)
+              else:
+                  fg=user.GetForegroundWindow()
+                  title=ctypes.create_unicode_buffer(256)
+                  user.GetWindowTextW(fg,title,256)
+                  raise RuntimeError((i,key,proc.poll(),title.value,'No foreground Gecko logo'))
+              ms=round((time.perf_counter()-start)*1000)
+              browser=psutil.Process(pid.value)
+              if i>=4: results[key].append(ms)
+              print(i,key,first_window,ms,flush=True)
+              def sample():
+                  procs=[browser]+browser.children(recursive=True)
+                  ram=seconds=0
+                  for child in procs:
+                      try:
+                          ram+=child.memory_info().private
+                          t=child.cpu_times()
+                          seconds+=t.user+t.system
+                      except psutil.NoSuchProcess:
+                          continue
+                  return ram/1048576,seconds
+              time.sleep(3)
+              _,before=sample()
+              time.sleep(5)
+              ram,after=sample()
+              if after<before: raise RuntimeError('CPU counter reset')
+              if i>=4:
+                  memory[key].append(ram)
+                  cpu[key].append(after-before)
+              user.PostMessageW(hwnd,0x10,0,0)
+              browser.wait(20)
+              time.sleep(2)
+              assert sentinel in prefs.read_bytes()
+          shutil.copyfile(builds["B"],exe)
+          for label,values in [('private MiB',memory),('5s process CPU seconds',cpu)]:
+              print(label,{k:statistics.median(v) for k,v in values.items()})
+          print(results,{k:statistics.median(v) for k,v in results.items()})
+          '@ | Set-Content paint.py
+          python -u paint.py
+          if ($LASTEXITCODE) { throw 'Startup comparison failed' }
