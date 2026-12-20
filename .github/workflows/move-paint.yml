@@ -81,7 +81,7 @@ jobs:
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'BAAB' + 'ABBA' + 'ABBABAABBAABABBA' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'BAAB' + 'ABBA' + 'BAABABBAABBABAAB' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
@@ -128,7 +128,7 @@ jobs:
                   (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
               launch=exe
               environment=os.environ.copy()
-              installed_trial=14<=i<38 and ((i-14)//2)%4 in (0,3)
+              installed_trial=14<=i<38 and ((i-14)//2)%4 in (1,2)
               if 14<=i<38: unchanged=marker.stat().st_mtime_ns
               if installed_trial:
                   unchanged=marker.stat().st_mtime_ns
