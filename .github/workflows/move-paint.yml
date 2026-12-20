@@ -48,6 +48,7 @@ jobs:
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
           idle = {"A": [], "B": []}
           exits={'A':[], 'B':[]}
+          visible={'A':[], 'B':[]}
           results = {'A': [], 'B': []}
           import shutil
           # Sample settled CPU without blocked-write probes in timed trials.
@@ -126,6 +127,7 @@ jobs:
                   (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
               if 14<=i<22: unchanged=marker.stat().st_mtime_ns
               start = time.perf_counter()
+              first_window=None
               opened=time.time()
               urls=[page.as_uri()+'?tab='+str(t) for t in range(8)] if 4<=i<14 else []
               proc = subprocess.Popen([exe,*urls])
@@ -149,6 +151,8 @@ jobs:
                   user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
                   try:
                       if pid.value and Path(psutil.Process(pid.value).exe()) == root/'runtime/firefox.exe':
+                          if first_window is None and user.IsWindowVisible(hwnd):
+                              first_window=round((time.perf_counter()-start)*1000)
                           rect = (ctypes.c_long*4)()
                           user.GetWindowRect(hwnd,rect)
                           x,y,w,h = rect
@@ -168,7 +172,10 @@ jobs:
                   raise RuntimeError((i,key,proc.poll(),title.value,'No foreground Gecko logo'))
               ms = round((time.perf_counter()-start)*1000)
               print(i,key,ms,flush=True)
-              if 14<=i<22: results[key].append(ms)
+              if 14<=i<22:
+                  assert first_window is not None
+                  visible[key].append(first_window)
+                  results[key].append(ms)
               browser = psutil.Process(pid.value)
               if not urls: assert proc.poll() == 0
               assert (root/'profile/firerust-home.txt').exists()
@@ -241,6 +248,7 @@ jobs:
           print('Median private MiB and CPU % of one core', {k:list(map(statistics.median,zip(*v))) for k,v in idle.items()})
           print('Paired paint differences ms', [b-a for a,b in zip(results['A'],results['B'])])
           print('Launcher exit ms',exits,{k:statistics.median(v) for k,v in exits.items()})
+          print('Visible window ms',visible,'remaining ms',{k:[a-b for a,b in zip(results[k],visible[k])] for k in results})
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
           python paint.py
