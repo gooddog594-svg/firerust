@@ -157,7 +157,7 @@ jobs:
               threading.Thread(target=server.serve_forever,daemon=True).start()
               url='http://127.0.0.1:'+str(server.server_port)
               results={k:[] for k in builds}
-              for i,arm in enumerate('BAAB'+'ABBABAAB'):
+              for i,arm in enumerate('ABBA'+'BAABABBA'):
                   assert snapshot()[2]==0
                   shutil.copyfile(builds[arm],exe)
                   hwnd,browser,paint=start_browser()
@@ -181,7 +181,8 @@ jobs:
                       assert logo(hwnd),'Missing homepage logo'
                       eight=observe(20)
                       returns=[]
-                      for index,tab in enumerate(tabs,1):
+                      for slot,tab in enumerate(tabs*5):
+                          index=slot%8+1
                           start=time.perf_counter()
                           d.switch_to.window(tab)
                           result=d.execute_async_script("""
