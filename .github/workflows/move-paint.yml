@@ -112,11 +112,11 @@ jobs:
                   page=root/'home/workload.html'
                   page.write_bytes((root/'home/home.html').read_bytes()+b"""<script>
                   const data=Array.from({length:4000},(_,i)=>({i, value:String(i)}));
+                  document.title='ready-'+location.search;
                   let ticks=0;
-                  setInterval(()=>{document.title='probe-'+(++ticks)+'-'+data.reduce((s,x)=>s+x.i,0)},100);
+                  setInterval(()=>{window.result='probe-'+(++ticks)+'-'+data.reduce((s,x)=>s+x.i,0)},100);
                   </script>""")
-                  if key=='B':
-                      with prefs.open('ab') as f: f.write(b'\nuser_pref("dom.min_background_timeout_value", 2000);\n')
+                  (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);\\n'.replace('\\n','\n') + ('user_pref("dom.min_background_timeout_value", 2000);' if key=='B' else ''))
               start = time.perf_counter()
               opened=time.time()
               urls=[page.as_uri()+'?tab='+str(t) for t in range(8)] if 4<=i<12 else []
@@ -182,11 +182,11 @@ jobs:
                               assert raw[:8]==b'mozLz40'+bytes([0])
                               windows=json.loads(lz4.block.decompress(raw[8:]))['windows']
                               count=sum(len(w['tabs']) for w in windows)
-                              pass
                               if len(windows)==1 and count==8:
                                   actual=[t['entries'][t['index']-1]['url'] for t in windows[0]['tabs'] if t.get('entries')]
                                   if sorted(actual)==sorted(urls):
                                       titles=[t['entries'][t['index']-1].get('title','') for t in windows[0]['tabs']]
+                                      if not all(title.startswith('ready-') for title in titles): continue
                                       print('Verified eight URLs',key,titles,flush=True)
                                       return
                           time.sleep(.5)
