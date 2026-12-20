@@ -314,6 +314,16 @@ jobs:
               marker=root/'profile/firerust-home.txt'
               prefs=root/'profile/prefs.js'
               exe=root/exe.name
+              if not missing:
+                  previous=marker.read_bytes()
+                  prior=set(marker.parent.glob('*.tmp'))
+                  marker.chmod(stat.S_IREAD)
+                  try:
+                      assert subprocess.run([exe,'-headless','-version'],timeout=30).returncode!=0
+                  finally:
+                      marker.chmod(stat.S_IWRITE)
+                  assert marker.read_bytes()==previous and prefs.read_bytes()==saved
+                  assert set(marker.parent.glob('*.tmp'))==prior
               assert subprocess.run([exe,'-headless','-version'],timeout=30).returncode==0
               assert prefs.read_bytes()==saved
               assert marker.read_bytes().decode().endswith(str(root))
