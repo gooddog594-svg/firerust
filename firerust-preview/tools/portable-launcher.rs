@@ -150,7 +150,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         // Do not reset a custom homepage or rewrite prefs on every launch.
         let marker = profile.join("firerust-home.txt");
         let location = folder.to_string_lossy();
-        let previous = match fs::read_to_string(&marker) {
+        let previous = match read_location(&marker) {
             Ok(value) => value,
             Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
             // Preserve preferences if the marker was damaged. Repair it below.
@@ -284,4 +284,17 @@ fn handles_final_line_without_newline() {
     let mut data = String::from("older\nold");
     assert!(replace_setting(&mut data, "old", "x"));
     assert_eq!(data, "older\nx");
+}
+
+// A Windows folder path fits comfortably in 128 KiB of UTF-8.
+// Read one extra byte to distinguish overflow without trusting file metadata.
+fn read_location(path: &std::path::Path) -> io::Result<String> {
+    use std::io::Read;
+    const LIMIT: usize = 128 * 1024;
+    let mut location = String::with_capacity(256);
+    fs::File::open(path)?.take((LIMIT + 1) as u64).read_to_string(&mut location)?;
+    if location.len() > LIMIT || location.contains('\0') {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid portable location"));
+    }
+    Ok(location)
 }
