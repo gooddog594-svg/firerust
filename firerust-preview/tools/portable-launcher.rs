@@ -217,8 +217,13 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         return initialize_homepage(folder, &profile).map(|()| 0);
     }
     let desktop = (installed || portable) && arguments.is_empty();
-    let mut child = Command::new(browser)
-        .arg("-wait-for-browser")
+    // The installed desktop shortcut returns immediately. Let Mozilla's
+    // launcher exit too; CLI invocations still need the browser exit status.
+    let mut command = Command::new(browser);
+    if !installed || !desktop {
+        command.arg("-wait-for-browser");
+    }
+    let mut child = command
         .current_dir(runtime)
         .arg("-no-remote")
         .arg("-profile")
