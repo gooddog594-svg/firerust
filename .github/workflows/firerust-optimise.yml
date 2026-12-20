@@ -51,7 +51,7 @@ jobs:
             Copy-Item -LiteralPath "source/firerust-preview/$file" -Destination .
           }
           (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
-          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
+          rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Rust compilation failed' }
           if (!(Test-Path -LiteralPath MozillaSetup.exe)) {
             curl.exe -fsSL --retry 3 'https://archive.mozilla.org/pub/firefox/releases/162.0/win64/en-GB/Firefox%20Setup%20162.0.exe' -o MozillaSetup.exe
@@ -89,26 +89,10 @@ jobs:
           $policy | ConvertTo-Json -Depth 10 | Set-Content policies.json -Encoding utf8NoBOM
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp firerust.iss
           if ($LASTEXITCODE) { throw 'Inno Setup failed' }
-      - name: Package clean portable profile and hash both payloads
+      - name: Hash Windows installer
         shell: pwsh
         run: |
-          $root = "$PWD\FireRust"
-          New-Item -ItemType Directory "$root\profile\chrome","$root\home" | Out-Null
-          Copy-Item core "$root\runtime" -Recurse
-          foreach ($lib in 'onnxruntime.dll','mozinference.dll') {
-            if (Test-Path "$root\runtime\$lib") { Remove-Item -LiteralPath "$root\runtime\$lib" }
-          }
-          New-Item -ItemType Directory "$root\runtime\distribution","$root\runtime\defaults\pref" -Force | Out-Null
-          Copy-Item policies.json "$root\runtime\distribution"
-          Copy-Item browser-defaults.js "$root\runtime\defaults\pref\firerust.js"
-          Copy-Item FireRust.exe "$root\FireRust-Portable.exe"
-          Copy-Item home.html,firefox.png "$root\home"
-          Copy-Item prefs.js "$root\profile"
-          Get-Content userChrome.css,menu.css | Set-Content "$root\profile\chrome\userChrome.css" -Encoding utf8NoBOM
-          Get-Content userContent.css,settings.css | Set-Content "$root\profile\chrome\userContent.css" -Encoding utf8NoBOM
-          7z a -tzip -mx=5 output/FireRust-Portable-x64.zip FireRust | Out-Null
-          if ($LASTEXITCODE) { throw 'ZIP build failed' }
-          $files = 'FireRust-Setup-x64.exe','FireRust-Portable-x64.zip'
+          $files = 'FireRust-Setup-x64.exe'
           $files | ForEach-Object { (Get-FileHash "output\$_").Hash.ToLowerInvariant() + '  ' + $_ } | Set-Content output/SHA256SUMS.txt -Encoding ascii
           Get-Content output/SHA256SUMS.txt
           (Get-FileHash output/SHA256SUMS.txt).Hash | ForEach-Object { "MANIFEST_HASH=$_" >> $env:GITHUB_ENV }
@@ -118,7 +102,6 @@ jobs:
           name: windows-x64
           path: |
             local-build/FireRust-Setup-x64.exe
-            local-build/FireRust-Portable-x64.zip
             local-build/SHA256SUMS.txt
           compression-level: 0
           if-no-files-found: error
@@ -135,36 +118,14 @@ jobs:
             Start-Sleep -Seconds 10
           }
           if (!(Test-Path output)) { throw 'Artifact unavailable' }
-      - name: Verify downloaded packages before execution
+      - name: Verify downloaded installer before execution
         shell: pwsh
         run: |
           if ((Get-FileHash output/SHA256SUMS.txt).Hash -ne $env:MANIFEST_HASH) { throw 'Manifest changed' }
-          foreach ($file in 'FireRust-Setup-x64.exe','FireRust-Portable-x64.zip') {
+          foreach ($file in 'FireRust-Setup-x64.exe') {
             $line = (Get-FileHash "output/$file").Hash.ToLowerInvariant() + '  ' + $file
             if ((Get-Content output/SHA256SUMS.txt) -cnotcontains $line) { throw "Download mismatch $file" }
             Write-Host "Verified $line"
-          }
-          Expand-Archive output/FireRust-Portable-x64.zip -DestinationPath 'Extracted package'
-      - name: Verify embedded defaults in downloaded portable launcher
-        shell: pwsh
-        run: |
-          $root = Join-Path $PWD 'Recovery test'
-          Copy-Item 'Extracted package/FireRust' $root -Recurse
-          $prefs = Join-Path $root 'profile/prefs.js'
-          $marker = Join-Path $root 'profile/firerust-home.txt'
-          foreach ($mode in 'clean','missing','missing','clean') {
-            if (Test-Path $marker) { Remove-Item $marker }
-            if ($mode -eq 'clean') {
-              Copy-Item 'Extracted package/FireRust/profile/prefs.js' $prefs -Force
-            } else {
-              Remove-Item $prefs
-            }
-            $p = Start-Process "$root/FireRust-Portable.exe" -ArgumentList '-headless -version' -PassThru
-            if (!$p.WaitForExit(30000) -or $p.ExitCode -or !(Test-Path $marker)) { throw 'Portable init failed' }
-            $digest = (Get-FileHash $prefs).Hash
-            if (!$expected) { $expected = $digest }
-            if ($digest -ne $expected) { throw 'Embedded defaults differ from clean profile' }
-            Write-Host "PASS $mode $digest"
           }
       - name: Install, render a local page and uninstall
         shell: pwsh
@@ -313,14 +274,12 @@ jobs:
               Write-Host "Logo rendered on $url"
             } finally { $image.Dispose() }
           }
-      - name: Verify x64 Gecko and SpiderMonkey through both launchers
+      - name: Verify x64 Gecko and SpiderMonkey through installed launcher
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing.Common
           $app = "$env:LOCALAPPDATA\Programs\FireRust"
-          $portable = "$PWD\Extracted package\FireRust"
           $installedPrefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
-          $prior = (Get-FileHash $installedPrefs).Hash
           @'
           <!doctype html><style>
           body { margin:0; background:#802020 }
@@ -333,7 +292,7 @@ jobs:
           </script>
           '@ | Set-Content render.html
           $url = ([uri](Resolve-Path render.html).Path).AbsoluteUri
-          foreach ($exe in "$app\FireRust.exe","$portable\FireRust-Portable.exe") {
+          foreach ($exe in "$app\FireRust.exe") {
             $root = Split-Path $exe
             foreach ($name in 'firefox.exe','xul.dll') {
               $bin = "$root\runtime\$name"
@@ -357,12 +316,10 @@ jobs:
               }
               Write-Host "PASS AMD64 JS CSS $exe"
             } finally { $bitmap.Dispose() }
-            if ($root -eq $app) { $prior = (Get-FileHash $installedPrefs).Hash }
           }
-          if ((Get-FileHash $installedPrefs).Hash -ne $prior) { throw 'Portable modified installed profile' }
-          if (!(Test-Path "$portable\profile\places.sqlite")) { throw 'Portable profile not used' }
-          gh release download v0.18.2-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
-          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '471810e40adb26095e365f742ed9bc66d75a5540597674f6a19186aa838b278a') { throw 'Baseline mismatch' }
+          if (!(Test-Path "$env:LOCALAPPDATA\FireRust\profile\places.sqlite")) { throw "Installed profile missing" }
+          gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
+          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw 'Baseline mismatch' }
           $runtimeHash = (Get-FileHash "$app\runtime\xul.dll").Hash
           $original = Get-Content $installedPrefs -Raw
           foreach ($case in 'stock','blank','custom') {
@@ -379,17 +336,15 @@ jobs:
             Write-Host "UPGRADE $case unchanged=$same homepage=$actual"
             if ($case -ne 'stock' -and (!$same -or $actual -ne $choice)) { throw 'Upgrade mutated preferences' }
           }
-          $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
-          if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $installedPrefs)) { throw 'Uninstall failed' }
-      - name: Check portable launcher exits while real Gecko continues
-        shell: pwsh
-        run: |
           $env:MOZ_HEADLESS = '1'
-          $root = (Resolve-Path 'Extracted package\FireRust').Path
-          $p = Start-Process "$root\FireRust-Portable.exe" -PassThru -WindowStyle Hidden
-          if (!$p.WaitForExit(10000) -or $p.ExitCode) { throw 'Resident portable launcher' }
+          $root = $app
+          $p = Start-Process "$root\FireRust.exe" -PassThru -WindowStyle Hidden
+          if (!$p.WaitForExit(10000) -or $p.ExitCode) { throw 'Resident installed launcher' }
           Start-Sleep -Seconds 8
           $live = @(Get-Process -Name firefox -ErrorAction SilentlyContinue | Where-Object Path -eq "$root\runtime\firefox.exe")
-          if (!$live.Count) { throw 'Portable Gecko exited early' }
-          Write-Host "PASS portable launcher exited, Gecko running ($($live.Count) processes)"
+          if (!$live.Count) { throw 'Installed Gecko exited early' }
+          Write-Host "PASS installed launcher exited, Gecko running ($($live.Count) processes)"
           $live | Stop-Process -ErrorAction SilentlyContinue
+          $live | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue
+          $remove = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($remove.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $installedPrefs)) { throw 'Uninstall failed' }
