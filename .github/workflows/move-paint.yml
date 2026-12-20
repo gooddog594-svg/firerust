@@ -1,4 +1,4 @@
-name: Installed synchronous logo decode
+name: Installed 12-tab image cache trial
 on:
   push:
     branches: [windows-preview]
@@ -16,6 +16,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if ([DateTimeOffset]::UtcNow.AddMinutes(19) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside benchmark window' }
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
@@ -23,101 +24,9 @@ jobs:
           if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw 'Runtime mismatch' }
           $setup = Start-Process .\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode) { throw 'Install failed' }
-          python -m pip install pillow==11.3.0 psutil==7.0.0
-          @'
-          import ctypes, subprocess, time, statistics, psutil
-          from pathlib import Path
-          from PIL import ImageGrab
-          user = ctypes.windll.user32
-          user.SetProcessDPIAware()
-          import os, shutil
-          local=Path(os.environ['LOCALAPPDATA'])
-          root=local/'Programs/FireRust'
-          prefs=local/'FireRust/profile/prefs.js'
-          exe=root/'FireRust.exe'
-          home=root/'home/home.html'
-          original=home.read_bytes()
-          assert original.count(b'<img ')==1 and b'decoding=' not in original
-          candidate=original.replace(b'<img ',b'<img decoding="sync" ')
-          results={k:[] for k in 'AB'}
-          memory={k:[] for k in results}
-          cpu={k:[] for k in results}
-          sentinel=b'user_pref("firerust.test.reused", 731);'
-          with prefs.open('ab') as f: f.write(b'\n'+sentinel+b'\n')
-          for i,key in enumerate('ABBA'+'BAABABBA'*3):
-              page=candidate if key=='B' else original
-              home.write_bytes(page)
-              assert home.read_bytes()==page
-              first_window=None
-              start=time.perf_counter()
-              proc=subprocess.Popen([exe])
-              assert proc.wait(10)==0
-              while time.perf_counter()-start < 25:
-                  target=user.FindWindowW("MozillaWindowClass",None)
-                  if target and target!=user.GetForegroundWindow() and user.IsWindowVisible(target):
-                      owner=ctypes.c_ulong()
-                      user.GetWindowThreadProcessId(target,ctypes.byref(owner))
-                      try:
-                          if Path(psutil.Process(owner.value).exe())==root/'runtime/firefox.exe':
-                              user.keybd_event(18,0,0,0)
-                              user.keybd_event(18,0,2,0)
-                              user.SetForegroundWindow(target)
-                      except psutil.Error:
-                          pass
-                  hwnd = user.GetForegroundWindow()
-                  pid = ctypes.c_ulong()
-                  user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
-                  try:
-                      if pid.value and Path(psutil.Process(pid.value).exe()) == root/'runtime/firefox.exe':
-                          if first_window is None and user.IsWindowVisible(hwnd):
-                              first_window=round((time.perf_counter()-start)*1000)
-                          rect = (ctypes.c_long*4)()
-                          user.GetWindowRect(hwnd,rect)
-                          x,y,w,h = rect
-                          cx,cy = (x+w)//2,(y+h)//2
-                          img = ImageGrab.grab((cx-180,cy-120,cx+180,cy+180)).resize((90,75))
-                          if sum(r>210 and g<165 and b<100 for r,g,b in img.getdata())>20:
-                              response = ctypes.c_size_t()
-                              if user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response)):
-                                  break
-                  except (psutil.Error, OSError):
-                      pass
-                  time.sleep(.008)
-              else:
-                  fg=user.GetForegroundWindow()
-                  title=ctypes.create_unicode_buffer(256)
-                  user.GetWindowTextW(fg,title,256)
-                  raise RuntimeError((i,key,proc.poll(),title.value,'No foreground Gecko logo'))
-              ms=round((time.perf_counter()-start)*1000)
-              browser=psutil.Process(pid.value)
-              if i>=4: results[key].append(ms)
-              print(i,key,first_window,ms,flush=True)
-              def sample():
-                  procs=[browser]+browser.children(recursive=True)
-                  ram=seconds=0
-                  for child in procs:
-                      try:
-                          ram+=child.memory_info().private
-                          t=child.cpu_times()
-                          seconds+=t.user+t.system
-                      except psutil.NoSuchProcess:
-                          continue
-                  return ram/1048576,seconds
-              time.sleep(3)
-              _,before=sample()
-              time.sleep(5)
-              ram,after=sample()
-              if after<before: raise RuntimeError('CPU counter reset')
-              if i>=4:
-                  memory[key].append(ram)
-                  cpu[key].append(after-before)
-              user.PostMessageW(hwnd,0x10,0,0)
-              browser.wait(20)
-              time.sleep(2)
-              assert sentinel in prefs.read_bytes()
-          home.write_bytes(original)
-          for label,values in [('private MiB',memory),('5s process CPU seconds',cpu)]:
-              print(label,{k:statistics.median(v) for k,v in values.items()})
-          print(results,{k:statistics.median(v) for k,v in results.items()})
-          '@ | Set-Content paint.py
-          python paint.py
+          gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/measure-tabs.py?ref=$env:GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" > measure-tabs.py
+          if ($LASTEXITCODE) { throw 'Benchmark fetch failed' }
+          python -m pip install --quiet selenium psutil==6.1.1
+          if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
+          $env:FIRERUST_INSTALLED_EXPIRY = '6000'
+          python -u measure-tabs.py
