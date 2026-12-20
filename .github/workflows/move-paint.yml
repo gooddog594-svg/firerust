@@ -199,11 +199,22 @@ jobs:
                   time.sleep(20)
                   start_idle=time.perf_counter()
                   first=sample()
-                  time.sleep(25)
-                  last=sample()
+                  last=first
+                  total=0
+                  exited=0
+                  bins=[]
+                  for tick in range(25):
+                      time.sleep(1)
+                      current=sample()
+                      delta=sum(v[0]-last.get(k,(0,))[0] for k,v in current.items())
+                      total+=delta
+                      bins.append(round(delta*100,3))
+                      exited+=len(last.keys()-current.keys())
+                      last=current
+                  print('CPU seconds x100',key,bins,'exits',exited,flush=True)
                   elapsed=time.perf_counter()-start_idle
                   private=sum(v[1] for v in last.values())/1048576
-                  cpu=sum(v[0]-first.get(k,(0,))[0] for k,v in last.items())*100/elapsed
+                  cpu=total*100/elapsed
                   check_tabs()
                   idle[key].append((private,cpu))
                   print('IDLE',key,private,cpu,len(first.keys()-last.keys()),flush=True)
