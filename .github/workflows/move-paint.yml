@@ -1,4 +1,4 @@
-name: Installed 12-tab image cache trial
+name: Installed background timer responsiveness
 on:
   push:
     branches: [windows-preview]
@@ -10,13 +10,13 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 18
+    timeout-minutes: 20
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(19) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(21) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside benchmark window' }
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
@@ -24,9 +24,117 @@ jobs:
           if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw 'Runtime mismatch' }
           $setup = Start-Process .\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode) { throw 'Install failed' }
-          gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/measure-tabs.py?ref=$env:GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" > measure-tabs.py
-          if ($LASTEXITCODE) { throw 'Benchmark fetch failed' }
           python -m pip install --quiet selenium psutil==6.1.1
           if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
-          $env:FIRERUST_INSTALLED_EXPIRY = '8000'
-          python -u measure-tabs.py
+          @'
+          import os, shutil, statistics, tempfile, threading, time, json
+          from pathlib import Path
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          import psutil
+          from selenium import webdriver
+          from selenium.webdriver.firefox.service import Service
+          from selenium.webdriver.support.ui import WebDriverWait
+
+          PREF = "dom.min_background_timeout_value"
+          CANDIDATE = 1500
+          local = Path(os.environ["LOCALAPPDATA"])
+          installed = local / "FireRust/profile"
+          runtime = local / "Programs/FireRust/runtime/firefox.exe"
+          original = (installed / "prefs.js").read_bytes()
+
+          class Page(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/html")
+                  self.end_headers()
+                  self.wfile.write(b"""<!doctype html><meta charset=utf-8>
+          <title>Local measurement</title><style>#mark{color:rgb(12,34,56)}</style>
+          <p id=mark>ready</p><script>
+          window.ticks=0;
+          if(location.pathname.startsWith('/work/'))
+            setInterval(()=>{const end=performance.now()+15;
+              while(performance.now()<end) Math.sqrt(performance.now()); window.ticks++;},500);
+          </script>""")
+              def log_message(self,*args): pass
+
+          def sample(root,seconds):
+              def snapshot():
+                  mem=0; cpu={}
+                  for p in [root]+root.children(recursive=True):
+                      try:
+                          mem+=p.memory_info().private
+                          t=p.cpu_times()
+                          cpu[(p.pid,p.create_time())]=t.user+t.system
+                      except psutil.NoSuchProcess: pass
+                  return mem/1048576,cpu
+              start=time.monotonic(); _,prev=snapshot(); memories=[]; used=0
+              for _ in range(seconds//2):
+                  time.sleep(2); mem,now=snapshot()
+                  used+=sum(max(0,v-prev.get(k,0)) for k,v in now.items())
+                  memories.append(mem); prev=now
+              return statistics.median(memories),100*used/(time.monotonic()-start)
+
+          def trial(key,url):
+              with tempfile.TemporaryDirectory() as tmp:
+                  profile=Path(tmp)/"profile"
+                  shutil.copytree(installed,profile)
+                  opt=webdriver.FirefoxOptions()
+                  opt.binary_location=str(runtime)
+                  opt.add_argument("-profile")
+                  opt.add_argument(str(profile))
+                  if key=="B": opt.set_preference(PREF,CANDIDATE)
+                  with webdriver.Firefox(options=opt,service=Service(service_args=["--allow-system-access"])) as d:
+                      root=psutil.Process(d.capabilities["moz:processID"])
+                      with d.context("chrome"):
+                          setting=d.execute_script("return Services.prefs.getIntPref(arguments[0],-1)",PREF)
+                      if key=="B": assert setting==CANDIDATE
+                      else: assert 0<setting<CANDIDATE, setting
+                      d.get(url+"/idle")
+                      foreground=d.current_window_handle
+                      tabs=[]
+                      for i in range(8):
+                          d.switch_to.new_window("tab")
+                          tabs.append(d.current_window_handle)
+                          d.get(url+"/work/"+str(i))
+                          assert d.execute_script("return document.getElementById('mark').textContent")=="ready"
+                      d.switch_to.window(foreground)
+                      time.sleep(10)
+                      ram,cpu=sample(root,24)
+                      returns=[]; ticks=[]
+                      for tab in tabs:
+                          start=time.perf_counter()
+                          d.switch_to.window(tab)
+                          result=d.execute_async_script("""
+                            const done=arguments[0]; requestAnimationFrame(()=>requestAnimationFrame(()=>
+                            done([document.visibilityState,getComputedStyle(document.querySelector('#mark')).color,window.ticks])));
+                          """)
+                          returns.append(1000*(time.perf_counter()-start))
+                          assert result[0]=='visible' and result[1]=='rgb(12, 34, 56)' and result[2]>0,result
+                          ticks.append(result[2])
+                          count=result[2]
+                          WebDriverWait(d,2,poll_frequency=.05).until(lambda x:x.execute_script('return window.ticks')>count)
+                      d.switch_to.window(foreground)
+                      for tab in tabs:
+                          d.switch_to.window(tab); d.close()
+                      d.switch_to.window(foreground)
+                      time.sleep(5)
+                      idle_ram,idle_cpu=sample(root,10)
+                      return dict(arm=key,setting=setting,ram=ram,cpu=cpu,returnMs=statistics.median(returns),
+                                  maxMs=max(returns),minTicks=min(ticks),idleRam=idle_ram,idleCpu=idle_cpu)
+
+          with ThreadingHTTPServer(("127.0.0.1",0),Page) as server:
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+              url="http://127.0.0.1:"+str(server.server_port)
+              data={"A":[],"B":[]}
+              for i,key in enumerate("ABBA"+"BAABABBA"):
+                  record=trial(key,url)
+                  print(("WARMUP" if i<4 else "RESULT"),json.dumps(record),flush=True)
+                  if i>=4: data[key].append(record)
+              for k,rows in data.items():
+                  print("MEDIAN",k,json.dumps({field:statistics.median(r[field] for r in rows) for field in rows[0] if field!="arm"}),flush=True)
+              server.shutdown()
+          assert (installed/"prefs.js").read_bytes()==original
+          print("PASS source installed profile unchanged",flush=True)
+          '@ | Set-Content -Encoding utf8NoBOM timer-trial.py
+          python -u timer-trial.py
+          if ($LASTEXITCODE) { throw 'Timer trial failed' }
