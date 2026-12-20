@@ -233,3 +233,5 @@ Next, measure peak launcher memory during large-profile moves and check custom h
 - Same-runner [mixed](https://github.com/gooddog594-svg/firerust/actions/runs/50612047114) and [alternate](https://github.com/gooddog594-svg/firerust/actions/runs/50613303589) trials, six per mode/build per run. Installed-mode median deltas −1/−34 ms, portable −6/+15.5 ms. No consistent portable win. Next check marker recovery with custom homepages.
 
 - Fixed session snapshot rotation race. [Five damaged/missing marker cases](https://github.com/gooddog594-svg/firerust/actions/runs/50615627651) and [two physical moves](https://github.com/gooddog594-svg/firerust/actions/runs/50616893912) preserved custom prefs byte-for-byte. Latest installed-mode 936.5 → 954 ms, portable 936 → 971.5 ms. Hold. Next check read-only profile relocation retries with custom settings.
+
+- [Blocked custom marker](https://github.com/gooddog594-svg/firerust/actions/runs/50618167934) failed cleanly and recovered without preference changes or temp leaks. Installed-mode 950.5 → 923.5 ms, portable 920 → 915.5 ms. Direction varies. Next test existing read-only prefs where no rewrite is needed.
