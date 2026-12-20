@@ -49,6 +49,7 @@ jobs:
           idle = {"A": [], "B": []}
           exits={'A':[], 'B':[]}
           visible={'A':[], 'B':[]}
+          modes={m:{'A':[], 'B':[]} for m in ('installed','portable')}
           results = {'A': [], 'B': []}
           import shutil
           # Sample settled CPU without blocked-write probes in timed trials.
@@ -127,7 +128,9 @@ jobs:
                   (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
               launch=exe
               environment=os.environ.copy()
-              if 14<=i<38:
+              installed_trial=14<=i<38 and ((i-14)//2)%4 in (0,3)
+              if 14<=i<38: unchanged=marker.stat().st_mtime_ns
+              if installed_trial:
                   unchanged=marker.stat().st_mtime_ns
                   launch=root/'FireRust.exe'
                   if not launch.exists() or launch.read_bytes()!=exe.read_bytes():
@@ -191,6 +194,7 @@ jobs:
                   assert first_window is not None
                   visible[key].append(first_window)
                   results[key].append(ms)
+                  modes['installed' if installed_trial else 'portable'][key].append(ms)
               browser = psutil.Process(pid.value)
               if not urls: assert proc.poll() == 0
               assert (root/'profile/firerust-home.txt').exists()
@@ -256,7 +260,7 @@ jobs:
               browser.wait(20)
               proc.wait(20)
               time.sleep(3)
-              if 14<=i<38:
+              if installed_trial:
                   assert prefs.read_bytes()==portable_snapshot
                   assert (installed/'prefs.js').stat().st_mtime_ns!=old_stamp
                   assert sentinel in (installed/'prefs.js').read_bytes()
@@ -288,6 +292,9 @@ jobs:
               assert marker.read_bytes().decode().endswith(str(root))
               if i>=4: damaged[k].append(counters[1]/1048576)
           print('Damaged marker MiB',damaged,{k:statistics.median(v) for k,v in damaged.items()})
+          for mode,data in modes.items():
+              assert all(len(v)==6 for v in data.values())
+              print(mode,data,{k:statistics.median(v) for k,v in data.items()})
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
           python paint.py
