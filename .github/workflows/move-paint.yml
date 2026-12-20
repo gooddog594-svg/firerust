@@ -1,4 +1,4 @@
-name: Installed logo paint with 5 ms initial delay
+name: Installed logo paint with zero initial delay
 on:
   push:
     branches: [windows-preview]
@@ -43,7 +43,7 @@ jobs:
           sentinel=b'user_pref("firerust.test.reused", 731);'
           with prefs.open('ab') as f: f.write(b'\n'+sentinel+b'\n')
           for i,key in enumerate('ABBA'+'BAABABBA'*3):
-              override.write_text('user_pref("nglayout.initialpaint.delay", 5);' if key=='B' else '// baseline',encoding='ascii')
+              override.write_text('user_pref("nglayout.initialpaint.delay", 0);' if key=='B' else '// baseline',encoding='ascii')
               first_window=None
               start=time.perf_counter()
               proc=subprocess.Popen([exe])
@@ -116,7 +116,7 @@ jobs:
               if key=='B' and not lines: raise RuntimeError('Missing experimental preference')
               if key=="A" and lines: raise RuntimeError("Baseline override")
               if lines:
-                  if lines!=[b'user_pref("nglayout.initialpaint.delay", 5);']: raise RuntimeError(lines)
+                  if lines!=[b'user_pref("nglayout.initialpaint.delay", 0);']: raise RuntimeError(lines)
                   prefs.write_bytes(prefs.read_bytes().replace(lines[0],b''))
           for label,values in [('private MiB',memory),('5s process CPU seconds',cpu)]:
               print(label,{k:statistics.median(v) for k,v in values.items()})
