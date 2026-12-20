@@ -74,8 +74,7 @@ jobs:
           print('INIT_MiB',peaks,{k:statistics.median(v) for k,v in peaks.items()},flush=True)
           roots={'A':root,'B':Path('B/FireRust').resolve()}
           shutil.copytree(root,roots['B'])
-          shutil.copyfile(stock,exe)
-          assert exe.read_bytes()==stock.read_bytes()
+          shutil.copyfile(candidate,exe)
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
@@ -83,7 +82,12 @@ jobs:
               root=roots[key]
               n=counts[key]
               counts[key]+=1
-              if i==14: shutil.copyfile(candidate,root/exe.name)
+              if i==10:
+                  roots['A'],roots['B']=roots['B'],roots['A']
+                  for label,folder in roots.items():
+                      shutil.copyfile(stock if label=='A' else candidate,folder/exe.name)
+                  root=roots[key]
+              assert (root/exe.name).read_bytes()==(stock if key=='A' else candidate).read_bytes()
               if n and (i<4 or i>=14):
                   marker=root/'profile/firerust-home.txt'
                   if key=='B' and n>=7:
