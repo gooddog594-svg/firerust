@@ -26,6 +26,11 @@ jobs:
           Expand-Archive FireRust-Portable-x64.zip A
           
           Copy-Item A/FireRust/profile/prefs.js prefs.js
+          rustc -Vv
+          $old = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=808d6ade4edc90d1fe73ab35edcf162e5fd70fa4" --jq .content | Out-String
+          [IO.File]::WriteAllBytes("$PWD/reference.rs",[Convert]::FromBase64String($old))
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -o reference.exe reference.rs
+          if ($LASTEXITCODE) { throw 'reference compilation' }
           rustc --test --cfg portable_defaults --edition=2021 -D warnings -o checks.exe launcher.rs
           if ($LASTEXITCODE) { throw 'test compilation' }
           .\checks.exe --test-threads=1
@@ -103,6 +108,9 @@ jobs:
                   assert (prefs.stat().st_ino!=old)==(attempt==0)
                   assert prefs.read_bytes().count(b'user_pref("'+field+b'",')==1
               print('Restored once',field)
+          released=stock
+          stock=Path('reference.exe').resolve()
+          print('Rebuilt 0.18.3 timing control',stock.stat().st_size,flush=True)
           roots={'A':root,'B':Path('B/FireRust').resolve()}
           shutil.copytree(root,roots['B'])
           shutil.copyfile(candidate,exe)
@@ -323,6 +331,7 @@ jobs:
               assert marker.read_bytes().decode().endswith(str(root))
               assert custom in saved and saved.startswith(b'// '+setting)
               print('Custom homepage preserved',len(damage or b''))
+          stock=released
           damaged={'A':[], 'B':[]}
           for i,k in enumerate('ABBA'+'BAABABBA'):
               shutil.copyfile(stock if k=='A' else candidate,exe)
