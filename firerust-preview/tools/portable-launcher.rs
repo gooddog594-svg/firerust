@@ -257,7 +257,7 @@ fn main() {
             let unattended = arguments.iter().any(|argument| {
                 matches!(
                     argument.to_str(),
-                    Some("-headless" | "--headless" | "-screenshot" | "--screenshot")
+                    Some("--initialize-homepage" | "-headless" | "--headless" | "-screenshot" | "--screenshot")
                 )
             });
             if unattended {
