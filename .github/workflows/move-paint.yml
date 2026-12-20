@@ -1,4 +1,4 @@
-name: Installed desktop no-wait process footprint
+name: Reversed desktop no-wait process footprint
 on:
   push:
     branches: [windows-preview]
@@ -89,7 +89,7 @@ jobs:
                       count+=1
                   except (psutil.NoSuchProcess,psutil.AccessDenied): continue
               return ram/1048576,cpu,count
-          for i,key in enumerate('ABCCBA'+'ABCACBBACBCACABCBA'):
+          for i,key in enumerate('CBAABC'+'CBACABBCABACACBABC'):
               shutil.copyfile(builds[key],exe)
               assert exe.read_bytes()==builds[key].read_bytes()
               first_window=None
