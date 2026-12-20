@@ -273,13 +273,22 @@ jobs:
           print('Paired paint differences ms', [b-a for a,b in zip(results['A'],results['B'])])
           print('Launcher exit ms',exits,{k:statistics.median(v) for k,v in exits.items()})
           print('Visible window ms',visible,'remaining ms',{k:[a-b for a,b in zip(results[k],visible[k])] for k in results})
-          for damage in (bytes([255,254]), b'a'+bytes(1)+b'b', b'x'*(8*1024*1024), b''):
-              marker.write_bytes(damage)
+          bundled=(root/'home/home.html').as_uri().encode()
+          setting=b'user_pref("browser.startup.homepage", "'+bundled+b'");'
+          original=prefs.read_bytes()
+          assert original.count(setting)==1
+          custom=b'user_pref("browser.startup.homepage", "https://example.invalid/?id=7#custom");'
+          prefs.write_bytes(b'// '+setting+b'\r\n'+original.replace(setting,custom))
+          assert marker.exists() and (root/'profile/places.sqlite').exists()
+          for damage in (None,bytes([255,254]), b'a'+bytes(1)+b'b', b'x'*(8*1024*1024), b''):
+              if damage is None: marker.unlink()
+              else: marker.write_bytes(damage)
               saved=prefs.read_bytes()
               assert subprocess.run([exe,'-headless','-version'],timeout=30).returncode==0
               assert prefs.read_bytes()==saved and sentinel in saved
               assert marker.read_bytes().decode().endswith(str(root))
-              print('Repaired marker',len(damage))
+              assert custom in saved and saved.startswith(b'// '+setting)
+              print('Custom homepage preserved',len(damage or b''))
           damaged={'A':[], 'B':[]}
           for i,k in enumerate('ABBA'+'BAABABBA'):
               shutil.copyfile(stock if k=='A' else candidate,exe)
