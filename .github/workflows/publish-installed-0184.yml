@@ -31,7 +31,9 @@ jobs:
             (cd "$1" && test "$(cat SHA256SUMS.txt | tr -d '\r')" = "$digest  FireRust-Setup-x64.exe" && echo "$digest  FireRust-Setup-x64.exe" | sha256sum -c -)
           }
           verify checked
-          gh release create "$tag" --target "$sha" --draft --prerelease --title 'FireRust 0.18.4 preview 1 for Windows x64' --notes 'Windows x64 installer only. Desktop startup releases one extra launcher process. Includes fixes for UTF-8 profile initialization and silent setup errors. Existing profiles are preserved. Uses Gecko and SpiderMonkey. Performance varies by workload. Installer checks https://github.com/gooddog594-svg/firerust/actions/runs/50671730585'
+          changed=$(gh api "repos/$GH_REPO/compare/$sha...$GITHUB_SHA" --jq '[.files[] | select(.filename != "firerust-preview/optimisation.md" and (.filename | startswith(".github/workflows/") | not))] | length')
+          test "$changed" = 0
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease --title 'FireRust 0.18.4 preview 1 for Windows x64' --notes 'Windows x64 installer only. Desktop startup releases one extra launcher process. Includes fixes for UTF-8 profile initialization and silent setup errors. Existing profiles are preserved. Uses Gecko and SpiderMonkey. Performance varies by workload. Installer checks https://github.com/gooddog594-svg/firerust/actions/runs/50671730585'
           gh release upload "$tag" checked/FireRust-Setup-x64.exe checked/SHA256SUMS.txt
           gh release download "$tag" -D staged
           verify staged
