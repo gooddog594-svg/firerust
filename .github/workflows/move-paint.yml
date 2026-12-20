@@ -1,4 +1,4 @@
-name: Installed logo paint with zero initial delay
+name: Installed synchronous logo decode
 on:
   push:
     branches: [windows-preview]
@@ -35,15 +35,19 @@ jobs:
           root=local/'Programs/FireRust'
           prefs=local/'FireRust/profile/prefs.js'
           exe=root/'FireRust.exe'
-          override=prefs.with_name('user.js')
-          if override.exists(): raise RuntimeError('Unexpected user.js')
+          home=root/'home/home.html'
+          original=home.read_bytes()
+          assert original.count(b'<img ')==1 and b'decoding=' not in original
+          candidate=original.replace(b'<img ',b'<img decoding="sync" ')
           results={k:[] for k in 'AB'}
           memory={k:[] for k in results}
           cpu={k:[] for k in results}
           sentinel=b'user_pref("firerust.test.reused", 731);'
           with prefs.open('ab') as f: f.write(b'\n'+sentinel+b'\n')
           for i,key in enumerate('ABBA'+'BAABABBA'*3):
-              override.write_text('user_pref("nglayout.initialpaint.delay", 0);' if key=='B' else '// baseline',encoding='ascii')
+              page=candidate if key=='B' else original
+              home.write_bytes(page)
+              assert home.read_bytes()==page
               first_window=None
               start=time.perf_counter()
               proc=subprocess.Popen([exe])
@@ -111,13 +115,7 @@ jobs:
               browser.wait(20)
               time.sleep(2)
               assert sentinel in prefs.read_bytes()
-              override.unlink()
-              lines=[v for v in prefs.read_bytes().splitlines() if v.startswith(b'user_pref("nglayout.initialpaint.delay",')]
-              if key=='B' and not lines: raise RuntimeError('Missing experimental preference')
-              if key=="A" and lines: raise RuntimeError("Baseline override")
-              if lines:
-                  if lines!=[b'user_pref("nglayout.initialpaint.delay", 0);']: raise RuntimeError(lines)
-                  prefs.write_bytes(prefs.read_bytes().replace(lines[0],b''))
+          home.write_bytes(original)
           for label,values in [('private MiB',memory),('5s process CPU seconds',cpu)]:
               print(label,{k:statistics.median(v) for k,v in values.items()})
           print(results,{k:statistics.median(v) for k,v in results.items()})
