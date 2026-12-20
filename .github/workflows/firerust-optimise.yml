@@ -22,7 +22,7 @@ jobs:
         run: |
           if ([DateTimeOffset]::UtcNow.AddMinutes(26) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside installer test window' }
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
-          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?branch=windows-preview&per_page=20" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
       - uses: actions/checkout@v4
         with:
@@ -139,6 +139,19 @@ jobs:
           $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
           $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode -or !(Test-Path $prefs)) { throw 'Installation failed' }
+          $priorLocal = $env:LOCALAPPDATA
+          try {
+            $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'profile-error-test'
+            $fixture = Join-Path $env:LOCALAPPDATA 'FireRust\profile'
+            New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+            $file = Join-Path $fixture 'prefs.js'
+            [IO.File]::WriteAllBytes($file,[byte[]](255,254,255))
+            $original = (Get-FileHash $file).Hash
+            $probe = Start-Process "$app\FireRust.exe" -ArgumentList '--initialize-homepage' -PassThru
+            if (!$probe.WaitForExit(10000)) { $probe.Kill(); throw 'Silent initialization blocked' }
+            if ($probe.ExitCode -ne 1 -or (Get-FileHash $file).Hash -ne $original) { throw 'Malformed profile was not preserved' }
+            Write-Host 'PASS silent failure preserved malformed profile'
+          } finally { $env:LOCALAPPDATA = $priorLocal }
           if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'FireRust.lnk'))) { throw 'Shortcut missing' }
           foreach ($file in 'onnxruntime.dll','mozinference.dll') {
             if (Test-Path "$app\runtime\$file") { throw "Unexpected ML library $file" }
