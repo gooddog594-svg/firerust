@@ -239,3 +239,11 @@ Next, measure peak launcher memory during large-profile moves and check custom h
 - [Unchanged initialization](https://github.com/gooddog594-svg/firerust/actions/runs/50620575687) and [missing fields](https://github.com/gooddog594-svg/firerust/actions/runs/50621813228) passed. Baseline replaced identical prefs 8/8, candidate 0/8, read-only succeeded and three missing fields repaired once each. Combined desktop medians 1077 → 1091.5 and 1094 → 1168 ms. Hold promotion. Next isolate binary layout effects using identical compiler options on both sources.
 
 - [Matched compiler](https://github.com/gooddog594-svg/firerust/actions/runs/50626840336) mixed results. Against verified 0.18.3, [fat LTO](https://github.com/gooddog594-svg/firerust/actions/runs/50628146317) and [size-first](https://github.com/gooddog594-svg/firerust/actions/runs/50629524404) added 19.5 and 40.5 ms portable. [Thin LTO](https://github.com/gooddog594-svg/firerust/actions/runs/50630857911) portable −32.5 ms but installed +68.5 ms, private memory flat. No compiler change promoted. Next restore standard flags and measure launcher-only I/O.
+
+## 20 December 2026, installed x64 only
+
+Verified v0.18.3-preview.1 setup, reused profile, 4 warmups then 12 launches per arm in balanced blocks. Median foreground logo plus responsive window, private MiB and CPU seconds over 5 s. Compare within runs only.
+
+- [Launcher](https://github.com/gooddog594-svg/firerust/actions/runs/50633039428) 866 → 866.5 ms. No gain.
+- 5 ms override did not persist, so discarded. [Zero delay](https://github.com/gooddog594-svg/firerust/actions/runs/50634391457) 852 → 866 ms, 461.91 → 462.75 MiB, 0.117 → 0.133 s. Reject.
+- [Synchronous logo decode](https://github.com/gooddog594-svg/firerust/actions/runs/50635072573) 1069 → 1087 ms, 458.48 → 458.51 MiB, 0.117 → 0.125 s. Reject. Profile marker survived every measured restart. Next measure deferred background image decoding across local tabs.
