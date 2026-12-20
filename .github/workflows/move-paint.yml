@@ -80,7 +80,7 @@ jobs:
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('BAAB' + 'AB' + 'BAAB' + 'ABBA' + 'BAAB' + 'ABBA' + 'ABBABAABBAABABBA' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'ABBA' + 'BAAB' + 'ABBABAABBAABABBA' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
@@ -256,6 +256,18 @@ jobs:
               assert prefs.read_bytes()==saved and sentinel in saved
               assert marker.read_bytes().decode().endswith(str(root))
               print('Repaired marker',len(damage))
+          damaged={'A':[], 'B':[]}
+          for i,k in enumerate('ABBA'+'BAABABBA'):
+              shutil.copyfile(stock if k=='A' else candidate,exe)
+              marker.write_bytes(b'x'*(8*1024*1024))
+              proc=subprocess.Popen([exe,'-headless','-version'])
+              assert proc.wait(30)==0
+              counters=(ctypes.c_uint64*9)()
+              assert ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(int(proc._handle)),ctypes.byref(counters),ctypes.sizeof(counters))
+              assert counters[1]>0 and prefs.read_bytes()==saved
+              assert marker.read_bytes().decode().endswith(str(root))
+              if i>=4: damaged[k].append(counters[1]/1048576)
+          print('Damaged marker MiB',damaged,{k:statistics.median(v) for k,v in damaged.items()})
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
           python paint.py
