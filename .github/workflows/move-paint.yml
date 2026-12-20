@@ -78,7 +78,7 @@ jobs:
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('ABBA' + 'BA' + 'BAAB' + 'ABBA' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
@@ -234,6 +234,7 @@ jobs:
               assert marker.read_bytes().decode().removeprefix('\\\\?\\')==str(root)
               assert (root/'home/home.html').as_uri().encode() in (root/'profile/prefs.js').read_bytes()
           print('Median private MiB and CPU % of one core', {k:list(map(statistics.median,zip(*v))) for k,v in idle.items()})
+          print('Paired paint differences ms', [b-a for a,b in zip(results['A'],results['B'])])
           print(results, {k:statistics.median(v) for k,v in results.items()})
           '@ | Set-Content paint.py
           python paint.py
