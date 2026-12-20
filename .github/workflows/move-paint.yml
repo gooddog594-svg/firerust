@@ -78,7 +78,7 @@ jobs:
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'ABBA' + 'BAAB' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'AB' + 'BAAB' + 'ABBA' + 'BAAB' + 'ABBA' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
