@@ -214,8 +214,14 @@ jobs:
                   recovery=root/'profile/sessionstore-backups/recovery.jsonlz4'
                   def check_tabs():
                       for _ in range(75):
-                          if recovery.exists() and recovery.stat().st_mtime>=opened:
-                              raw=recovery.read_bytes()
+                          try:
+                              with recovery.open('rb') as snapshot:
+                                  fresh=os.fstat(snapshot.fileno()).st_mtime>=opened
+                                  if fresh: raw=snapshot.read()
+                          except (FileNotFoundError,PermissionError):
+                              time.sleep(.5)
+                              continue
+                          if fresh:
                               assert raw[:8]==b'mozLz40'+bytes([0])
                               windows=json.loads(lz4.block.decompress(raw[8:]))['windows']
                               count=sum(len(w['tabs']) for w in windows)
