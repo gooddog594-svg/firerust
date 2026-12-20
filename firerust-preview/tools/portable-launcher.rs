@@ -150,11 +150,12 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         // Do not reset a custom homepage or rewrite prefs on every launch.
         let marker = profile.join("firerust-home.txt");
         let location = folder.to_string_lossy();
-        let previous = match read_location(&marker) {
+        let mut buffer = [0; 512];
+        let previous = match read_location(&marker, &mut buffer) {
             Ok(value) => value,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => std::borrow::Cow::Borrowed(""),
             // Preserve preferences if the marker was damaged. Repair it below.
-            Err(error) if error.kind() == io::ErrorKind::InvalidData => String::new(),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => std::borrow::Cow::Borrowed(""),
             Err(error) => return Err(error),
         };
         if previous != location {
@@ -176,7 +177,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                 let prefs = match fs::read_to_string(profile.join("prefs.js")) {
                     Ok(value) => value,
                     // Gecko can regenerate missing prefs. Never seed a moved profile.
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => std::borrow::Cow::Borrowed(""),
                     Err(error) => return Err(error),
                 };
                 let setting = |url: String| format!("user_pref(\"browser.startup.homepage\", \"{url}\");");
@@ -288,13 +289,28 @@ fn handles_final_line_without_newline() {
 
 // A Windows folder path fits comfortably in 128 KiB of UTF-8.
 // Read one extra byte to distinguish overflow without trusting file metadata.
-fn read_location(path: &std::path::Path) -> io::Result<String> {
+fn read_location<'a>(path: &std::path::Path, buffer: &'a mut [u8; 512]) -> io::Result<std::borrow::Cow<'a, str>> {
+    use std::borrow::Cow;
     use std::io::Read;
     const LIMIT: usize = 128 * 1024;
-    let mut location = String::with_capacity(256);
-    fs::File::open(path)?.take((LIMIT + 1) as u64).read_to_string(&mut location)?;
-    if location.len() > LIMIT || location.contains('\0') {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid portable location"));
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "Invalid portable location");
+    let mut file = fs::File::open(path)?;
+    let mut used = 0;
+    while used < buffer.len() {
+        match file.read(&mut buffer[used..]) {
+            Ok(0) => {
+                let data = &buffer[..used];
+                if data.contains(&0) { return Err(invalid()); }
+                return std::str::from_utf8(data).map(Cow::Borrowed).map_err(|_| invalid());
+            }
+            Ok(n) => used += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
     }
-    Ok(location)
+    // Decode after joining both chunks: a multibyte character may span them.
+    let mut data = buffer.to_vec();
+    file.take((LIMIT + 1 - used) as u64).read_to_end(&mut data)?;
+    if data.len() > LIMIT || data.contains(&0) { return Err(invalid()); }
+    String::from_utf8(data).map(Cow::Owned).map_err(|_| invalid())
 }
