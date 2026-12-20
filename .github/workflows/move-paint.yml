@@ -28,5 +28,5 @@ jobs:
           if ($LASTEXITCODE) { throw 'Benchmark fetch failed' }
           python -m pip install --quiet selenium psutil==6.1.1
           if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
-          $env:FIRERUST_INSTALLED_EXPIRY = '6000'
+          $env:FIRERUST_INSTALLED_EXPIRY = '8000'
           python -u measure-tabs.py
