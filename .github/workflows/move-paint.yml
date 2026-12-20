@@ -42,7 +42,7 @@ jobs:
           root = Path('A/FireRust').resolve()
           exe = root / 'FireRust-Portable.exe'
           import os
-          stock = exe.rename(root/'stock.exe')
+          stock = exe.rename(Path('stock.exe').resolve())
           candidate = Path('candidate.exe').resolve()
           assert stock.read_bytes() != candidate.read_bytes()
           print('bytes',stock.stat().st_size,candidate.stat().st_size)
