@@ -75,6 +75,23 @@ jobs:
               if i==0: expected=prefs.read_bytes()
               assert prefs.read_bytes()==expected and len(expected)>131072
           print('INIT_MiB',peaks,{k:statistics.median(v) for k,v in peaks.items()},flush=True)
+          import stat
+          writes={'A':0,'B':0}
+          for k in 'ABBA'+'BAAB':
+              shutil.copyfile(stock if k=='A' else candidate,base/'FireRust.exe')
+              before=prefs.stat()
+              subprocess.run([base/'FireRust.exe','--initialize-homepage'],env=dict(os.environ,LOCALAPPDATA=str(base)),check=True,timeout=10)
+              assert prefs.read_bytes()==expected
+              writes[k]+=int(prefs.stat().st_ino!=before.st_ino)
+          print('Unchanged replacements',writes,flush=True)
+          assert writes['B']==0
+          shutil.copyfile(candidate,base/'FireRust.exe')
+          prefs.chmod(stat.S_IREAD)
+          try:
+              subprocess.run([base/'FireRust.exe','--initialize-homepage'],env=dict(os.environ,LOCALAPPDATA=str(base)),check=True,timeout=10)
+              assert prefs.read_bytes()==expected
+          finally:
+              prefs.chmod(stat.S_IWRITE)
           roots={'A':root,'B':Path('B/FireRust').resolve()}
           shutil.copytree(root,roots['B'])
           shutil.copyfile(candidate,exe)
