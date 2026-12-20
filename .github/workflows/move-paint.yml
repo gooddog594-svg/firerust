@@ -10,7 +10,7 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - shell: pwsh
         env:
@@ -78,13 +78,13 @@ jobs:
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('BAAB' + 'ABBA' + 'BAAB' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
-              if n and (i<4 or i>=12):
+              if n and (i<4 or i>=14):
                   marker=root/'profile/firerust-home.txt'
-                  if key=='B' and n>=6:
+                  if key=='B' and n>=7:
                       marker.write_bytes(b'\xef\xbb\xbf'+marker.read_bytes()+b'\r\n')
                   root=root.rename(root.with_name(('Caf\u00e9 #50%' if n%2 else 'Test \u65e5 #25%')))
                   roots[key]=root
@@ -95,7 +95,7 @@ jobs:
               sentinel=b'user_pref("firerust.test.recovery", 731);'
               if n==1:
                   with prefs.open('ab') as f: f.write(b'\r\n'+sentinel+b'\r\n')
-              if n>=2 and i>=12:
+              if n>=2 and i>=14:
                   old=marker.read_bytes()
                   before=set(marker.parent.glob('*.tmp'))
                   original=prefs.read_bytes()
@@ -107,7 +107,7 @@ jobs:
                   assert marker.read_bytes()==old and sentinel in prefs.read_bytes()
                   assert prefs.read_bytes()==original
                   if key=='B': assert set(marker.parent.glob('*.tmp'))==before
-              if 4<=i<12:
+              if 4<=i<14:
                   unchanged=marker.stat().st_mtime_ns
                   page=root/'home/workload.html'
                   page.write_bytes((root/'home/home.html').read_bytes().replace(b"default-src 'none';", b"default-src 'none'; script-src 'nonce-testfixture';")+b"""<script nonce="testfixture">
@@ -119,7 +119,7 @@ jobs:
                   (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
               start = time.perf_counter()
               opened=time.time()
-              urls=[page.as_uri()+'?tab='+str(t) for t in range(8)] if 4<=i<12 else []
+              urls=[page.as_uri()+'?tab='+str(t) for t in range(8)] if 4<=i<14 else []
               proc = subprocess.Popen([exe,*urls])
               while time.perf_counter()-start < 25:
                   target=user.FindWindowW("MozillaWindowClass",None)
@@ -157,12 +157,12 @@ jobs:
                   raise RuntimeError((i,key,proc.poll(),title.value,'No foreground Gecko logo'))
               ms = round((time.perf_counter()-start)*1000)
               print(i,key,ms,flush=True)
-              if 4<=i<12: results[key].append(ms)
+              if 6<=i<14: results[key].append(ms)
               browser = psutil.Process(pid.value)
               if not urls: assert proc.poll() == 0
               assert (root/'profile/firerust-home.txt').exists()
               time.sleep(1)
-              if 4<=i<12:
+              if 4<=i<14:
                   def sample():
                       values={}
                       for child in [browser]+browser.children(recursive=True):
@@ -216,14 +216,14 @@ jobs:
                   private=sum(v[1] for v in last.values())/1048576
                   cpu=total*100/elapsed
                   check_tabs()
-                  idle[key].append((private,cpu))
+                  if i>=6: idle[key].append((private,cpu))
                   print('IDLE',key,private,cpu,len(first.keys()-last.keys()),flush=True)
               if browser.is_running() and user.GetForegroundWindow()==hwnd:
                   user.PostMessageW(hwnd,0x10,0,0)
               browser.wait(20)
               proc.wait(20)
               time.sleep(3)
-              if 4<=i<12: assert unchanged==marker.stat().st_mtime_ns
+              if 4<=i<14: assert unchanged==marker.stat().st_mtime_ns
               if n: assert sentinel in prefs.read_bytes()
               assert marker.read_bytes().decode().removeprefix('\\\\?\\')==str(root)
               assert (root/'home/home.html').as_uri().encode() in (root/'profile/prefs.js').read_bytes()
