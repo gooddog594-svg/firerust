@@ -80,7 +80,7 @@ jobs:
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'ABBA' + 'BAAB' + 'BAABABBAABBABAAB' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'AB' + 'ABBA' + 'BAAB' + 'BAAB' + 'ABBA' + 'ABBABAABBAABABBA' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
@@ -130,7 +130,9 @@ jobs:
               if 14<=i<38:
                   unchanged=marker.stat().st_mtime_ns
                   launch=root/'FireRust.exe'
-                  shutil.copyfile(exe,launch)
+                  if not launch.exists() or launch.read_bytes()!=exe.read_bytes():
+                      shutil.copyfile(exe,launch)
+                  assert launch.read_bytes()==exe.read_bytes()
                   local=root.parent/'LocalData'
                   installed=local/'FireRust/profile'
                   if not installed.exists():
