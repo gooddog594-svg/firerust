@@ -51,6 +51,10 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
         }
         Err(e) => return Err(e),
     };
+    // Windows text editors may leave a UTF-8 BOM on the first preference.
+    // Match the first line without treating the BOM as part of its key.
+    let had_bom = prefs.starts_with('\u{feff}');
+    if had_bom { drop(prefs.drain(..'\u{feff}'.len_utf8())); }
     changed |= replace_setting(&mut prefs,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 300000);"#,
         r#"user_pref("browser.tabs.min_inactive_duration_before_unload", 60000);"#,
@@ -82,7 +86,11 @@ fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> i
         prefs.push_str(&format!("\n{setting}\n"));
     }
     if !changed { return Ok(()); }
-    write_prefs(profile, &[&prefs])
+    if had_bom {
+        write_prefs(profile, &["\u{feff}", &prefs])
+    } else {
+        write_prefs(profile, &[&prefs])
+    }
 }
 
 fn write_prefs(profile: &std::path::Path, parts: &[&str]) -> io::Result<()> {
@@ -323,4 +331,31 @@ fn location_boundaries() {
     fs::write(&path, &split).unwrap();
     assert_eq!(read_location(&path).unwrap(), split);
     fs::remove_file(path).unwrap();
+}
+
+
+#[test]
+fn installed_homepage_migration_preserves_utf8_bom() {
+    let folder = env::temp_dir().join(format!("firerust-installed-bom-{}", process::id()));
+    fs::create_dir(&folder).unwrap();
+    let profile = folder.join("profile");
+    fs::create_dir(&profile).unwrap();
+    let prefs = profile.join("prefs.js");
+    let required = concat!(
+        "\r\nuser_pref(\"browser.tabs.min_inactive_duration_before_unload\", 60000);\r\n",
+        "user_pref(\"image.mem.surfacecache.min_expiration_ms\", 10000);\r\n",
+        "user_pref(\"image.mem.surfacecache.size_factor\", 8);\r\n",
+        "user_pref(\"javascript.options.compact_on_user_inactive_delay\", 15000);\r\n",
+        "user_pref(\"browser.newtabpage.enabled\", false);\r\n",
+    );
+    let custom = format!("\u{feff}user_pref(\"browser.startup.homepage\", \"about:robots\");{required}");
+    fs::write(&prefs, &custom).unwrap();
+    initialize_homepage(&folder, &profile).unwrap();
+    assert_eq!(fs::read_to_string(&prefs).unwrap(), custom);
+    let blank = format!("\u{feff}user_pref(\"browser.startup.homepage\", \"about:blank\");{required}");
+    fs::write(&prefs, &blank).unwrap();
+    initialize_homepage(&folder, &profile).unwrap();
+    let expected = format!("\u{feff}user_pref(\"browser.startup.homepage\", \"{}\");{required}", homepage_url(&folder));
+    assert_eq!(fs::read_to_string(&prefs).unwrap(), expected);
+    fs::remove_dir_all(folder).unwrap();
 }
