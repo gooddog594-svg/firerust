@@ -78,7 +78,7 @@ jobs:
           shutil.copyfile(stock,roots['B']/exe.name)
           roots['A'],roots['B']=roots['B'],roots['A']
           counts={'A':0,'B':0}
-          for i,key in enumerate('ABBA' + 'BAAB' + 'ABBA' + 'BBBB'):
+          for i,key in enumerate('BAAB' + 'ABBA' + 'BAAB' + 'BBBB'):
               root=roots[key]
               n=counts[key]
               counts[key]+=1
@@ -195,10 +195,10 @@ jobs:
                           time.sleep(.5)
                       raise AssertionError(('No fresh eight-tab session',recovery.exists()))
                   check_tabs()
-                  time.sleep(2)
+                  time.sleep(20)
                   start_idle=time.perf_counter()
                   first=sample()
-                  time.sleep(16)
+                  time.sleep(25)
                   last=sample()
                   elapsed=time.perf_counter()-start_idle
                   private=sum(v[1] for v in last.values())/1048576
