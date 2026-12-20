@@ -217,3 +217,5 @@ Next, measure peak launcher memory during large-profile moves and check custom h
 - [Identical stock](https://github.com/gooddog594-svg/firerust/actions/runs/50582390083) differed by 139.5 ms. Fixed reference path and crossed over warmed profiles. [Forward](https://github.com/gooddog594-svg/firerust/actions/runs/50583379386) paint 1244.5 → 1128 ms, [reverse](https://github.com/gooddog594-svg/firerust/actions/runs/50584340708) 792.5 → 824.5 ms. Mixed private memory and CPU, no general improvement. Next isolate single-page launch from eight-tab loading.
 
 - [Separate desktop paint](https://github.com/gooddog594-svg/firerust/actions/runs/50585270490) no arguments, four each across two reused profiles. 952.5 → 969 ms. Eight-tab private 416.83 → 417.60 MiB and CPU 0.62 → 0.69% core. Hold. Next test normal desktop launches in reverse order.
+
+- [Reverse desktop](https://github.com/gooddog594-svg/firerust/actions/runs/50586290645) 878 → 889.5 ms, 409.92 → 409.65 MiB and 0.34 → 0.37% core. Six of eight pairs slower overall. Next isolate launch-to-process time from visible paint before promotion.
