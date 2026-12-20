@@ -1,4 +1,4 @@
-name: Installed eight-tab candidate process and CPU check
+name: Installed eight-tab attached WebDriver process check
 on:
   push:
     branches: [windows-preview]
@@ -36,14 +36,17 @@ jobs:
           if ($upgrade.ExitCode -or (Get-FileHash $prefs).Hash -ne $originalPrefs -or (Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime or installed preferences changed' }
           Copy-Item "$app\FireRust.exe" candidate.exe
           Write-Host "PASS identical xul and firefox binaries, installed preferences unchanged"
-          python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 pyperclip==1.9.0
+          python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
           @'
-          import ctypes, os, subprocess, time, statistics, threading, shutil, json
+          import ctypes, os, subprocess, time, statistics, threading, shutil, json, socket
           from pathlib import Path
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
           from PIL import ImageGrab
-          import psutil, pyperclip
+          import psutil
+          from selenium import webdriver
+          from selenium.webdriver.firefox.service import Service
+          from selenium.webdriver.support.ui import WebDriverWait
           user=ctypes.windll.user32
           user.SetProcessDPIAware()
           local=Path(os.environ['LOCALAPPDATA'])
@@ -54,6 +57,14 @@ jobs:
           assert builds['A'].read_bytes()!=builds['B'].read_bytes()
           sentinel=b'user_pref("firerust.test.multitab", 731);'
           with prefs.open('ab') as out: out.write(b'\n'+sentinel+b'\n')
+          # Enable only local test automation in the disposable CI profile.
+          with socket.socket() as sock:
+              sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
+          override=prefs.with_name('user.js')
+          assert not override.exists()
+          override.write_text('user_pref("marionette.port", '+str(port)+');\n',encoding='ascii')
+          test_env=os.environ.copy()
+          test_env['MOZ_MARIONETTE']='1'
           class Page(BaseHTTPRequestHandler):
               def do_GET(self):
                   if self.path=='/favicon.ico':
@@ -128,7 +139,7 @@ jobs:
               return sum(r>210 and g<165 and b<100 for r,g,b in pixels.getdata())>20
           def start_browser():
               start=time.perf_counter()
-              p=subprocess.Popen([exe]); assert p.wait(10)==0
+              p=subprocess.Popen([exe],env=test_env); assert p.wait(10)==0
               while time.perf_counter()-start<30:
                   hwnd=user.FindWindowW("MozillaWindowClass",None)
                   if hwnd and user.IsWindowVisible(hwnd):
@@ -150,38 +161,42 @@ jobs:
                   assert snapshot()[2]==0
                   shutil.copyfile(builds[arm],exe)
                   hwnd,browser,paint=start_browser()
-                  time.sleep(3)
-                  one=observe(5)
-                  for index in range(1,9):
-                      key(hwnd,ord('T'),True);time.sleep(.18)
-                      key(hwnd,ord('L'),True);time.sleep(.08)
-                      pyperclip.copy(url+'/'+str(index))
-                      key(hwnd,ord('V'),True);time.sleep(.1)
-                      key(hwnd,13)
-                      wait_title(hwnd,'FR page '+str(index)+' ready')
-                  key(hwnd,ord('1'),True)
-                  wait_title(hwnd,'Home')
-                  time.sleep(5)
-                  assert logo(hwnd),'Missing homepage logo'
-                  eight=observe(15)
-                  returns=[]
-                  for index in range(1,9):
-                      start=time.perf_counter()
-                      key(hwnd,ord(str(index+1)),True)
-                      wait_title(hwnd,'FR page '+str(index)+' ready')
-                      # The title is set by the fixture JS only after layout succeeds.
-                      while time.perf_counter()-start<3:
-                          cx,cy=center(hwnd)
-                          pixel=ImageGrab.grab((cx,cy,cx+1,cy+1)).getpixel((0,0))
-                          if all(abs(a-b)<=3 for a,b in zip(pixel,(12,34,56))): break
-                          time.sleep(.01)
-                      else: raise RuntimeError('Page did not repaint')
-                      returns.append(1000*(time.perf_counter()-start))
-                  # Close eight foreground tabs, retaining the home tab and its profile.
-                  for index in range(8):
-                      key(hwnd,ord('W'),True);time.sleep(.1)
-                  wait_title(hwnd,'Home')
-                  user.PostMessageW(hwnd,0x10,0,0);browser.wait(20)
+                  opt=webdriver.FirefoxOptions()
+                  opt.binary_location=str(root/'runtime/firefox.exe')
+                  svc=Service(service_args=['--connect-existing','--marionette-host','127.0.0.1','--marionette-port',str(port)])
+                  with webdriver.Firefox(options=opt,service=svc) as d:
+                      assert d.capabilities['moz:processID']==browser.pid
+                      first=d.current_window_handle
+                      assert d.current_url.endswith('/home/home.html'),d.current_url
+                      time.sleep(3);one=observe(5)
+                      tabs=[]
+                      for index in range(1,9):
+                          d.switch_to.new_window('tab')
+                          tabs.append(d.current_window_handle)
+                          d.get(url+'/'+str(index))
+                          WebDriverWait(d,10).until(lambda x:x.title=='FR page '+str(index)+' ready')
+                      assert len(d.window_handles)==9
+                      d.switch_to.window(first)
+                      time.sleep(5)
+                      assert logo(hwnd),'Missing homepage logo'
+                      eight=observe(15)
+                      returns=[]
+                      for index,tab in enumerate(tabs,1):
+                          start=time.perf_counter()
+                          d.switch_to.window(tab)
+                          result=d.execute_async_script("""
+                              const done=arguments[0];
+                              requestAnimationFrame(()=>requestAnimationFrame(()=>done(
+                                  [document.title,document.visibilityState,getComputedStyle(document.body).backgroundColor])));
+                          """)
+                          assert result==['FR page '+str(index)+' ready','visible','rgb(12, 34, 56)'],result
+                          returns.append(1000*(time.perf_counter()-start))
+                      for tab in tabs:
+                          d.switch_to.window(tab); d.close()
+                      d.switch_to.window(first)
+                      assert d.window_handles==[first]
+                  if browser.is_running():
+                      user.PostMessageW(hwnd,0x10,0,0);browser.wait(20)
                   for _ in range(40):
                       if snapshot()[2]==0: break
                       time.sleep(.25)
@@ -194,6 +209,7 @@ jobs:
               for arm,rows in results.items():
                   print('MEDIAN',arm,json.dumps({k:statistics.median(r[k] for r in rows) for k in rows[0]}),flush=True)
               server.shutdown()
+          override.unlink()
           print('PASS all 96 local page loads, unique tab title and CSS repaint, no runtime process leaks, retained profile',flush=True)
           shutil.copyfile(builds['B'],exe)
           '@ | Set-Content -Encoding utf8NoBOM tabs.py
