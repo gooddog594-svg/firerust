@@ -157,7 +157,7 @@ jobs:
               threading.Thread(target=server.serve_forever,daemon=True).start()
               url='http://127.0.0.1:'+str(server.server_port)
               results={k:[] for k in builds}
-              for i,arm in enumerate('ABBA'+'BAABABBA'):
+              for i,arm in enumerate('BAAB'+'ABBABAAB'):
                   assert snapshot()[2]==0
                   shutil.copyfile(builds[arm],exe)
                   hwnd,browser,paint=start_browser()
@@ -168,7 +168,7 @@ jobs:
                       assert d.capabilities['moz:processID']==browser.pid
                       first=d.current_window_handle
                       assert d.current_url.endswith('/home/home.html'),d.current_url
-                      time.sleep(30);one=observe(25)
+                      time.sleep(5);one=observe(8)
                       tabs=[]
                       for index in range(1,9):
                           d.switch_to.new_window('tab')
@@ -179,9 +179,9 @@ jobs:
                       d.switch_to.window(first)
                       time.sleep(5)
                       assert logo(hwnd),'Missing homepage logo'
-                      eight=observe(20)
+                      eight=observe(10)
                       returns=[]
-                      for slot,tab in enumerate(tabs*5):
+                      for slot,tab in enumerate(tabs*10):
                           index=slot%8+1
                           start=time.perf_counter()
                           d.switch_to.window(tab)
