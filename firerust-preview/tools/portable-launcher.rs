@@ -177,7 +177,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
                 let prefs = match fs::read_to_string(profile.join("prefs.js")) {
                     Ok(value) => value,
                     // Gecko can regenerate missing prefs. Never seed a moved profile.
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => std::borrow::Cow::Borrowed(""),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
                     Err(error) => return Err(error),
                 };
                 let setting = |url: String| format!("user_pref(\"browser.startup.homepage\", \"{url}\");");
@@ -313,4 +313,26 @@ fn read_location<'a>(path: &std::path::Path, buffer: &'a mut [u8; 512]) -> io::R
     file.take((LIMIT + 1 - used) as u64).read_to_end(&mut data)?;
     if data.len() > LIMIT || data.contains(&0) { return Err(invalid()); }
     String::from_utf8(data).map(Cow::Owned).map_err(|_| invalid())
+}
+
+#[test]
+fn location_boundaries() {
+    let path = env::temp_dir().join(format!("firerust-marker-{}", process::id()));
+    let mut buffer = [0; 512];
+    for size in [511, 512, 513, 131072, 131073] {
+        let value = "a".repeat(size);
+        fs::write(&path, &value).unwrap();
+        let result = read_location(&path, &mut buffer);
+        if size > 131072 {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        } else {
+            let location = result.unwrap();
+            assert_eq!(location, value);
+            assert_eq!(matches!(location, std::borrow::Cow::Borrowed(_)), size < 512);
+        }
+    }
+    let split = format!("{}日", "x".repeat(511));
+    fs::write(&path, &split).unwrap();
+    assert_eq!(read_location(&path, &mut buffer).unwrap(), split);
+    fs::remove_file(path).unwrap();
 }
