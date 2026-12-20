@@ -168,7 +168,7 @@ jobs:
                       assert d.capabilities['moz:processID']==browser.pid
                       first=d.current_window_handle
                       assert d.current_url.endswith('/home/home.html'),d.current_url
-                      time.sleep(5);one=observe(8)
+                      time.sleep(30);one=observe(25)
                       tabs=[]
                       for index in range(1,9):
                           d.switch_to.new_window('tab')
@@ -179,7 +179,7 @@ jobs:
                       d.switch_to.window(first)
                       time.sleep(5)
                       assert logo(hwnd),'Missing homepage logo'
-                      eight=observe(10)
+                      eight=observe(20)
                       returns=[]
                       for slot,tab in enumerate(tabs*10):
                           index=slot%8+1
