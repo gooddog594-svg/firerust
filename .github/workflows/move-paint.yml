@@ -116,7 +116,7 @@ jobs:
                   let ticks=0;
                   setInterval(()=>{window.result='probe-'+(++ticks)+'-'+data.reduce((s,x)=>s+x.i,0)},100);
                   </script>""")
-                  (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);\\n'.replace('\\n','\n') + ('user_pref("dom.min_background_timeout_value", 2000);' if key=='B' else ''))
+                  (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
               start = time.perf_counter()
               opened=time.time()
               urls=[page.as_uri()+'?tab='+str(t) for t in range(8)] if 4<=i<12 else []
@@ -190,6 +190,7 @@ jobs:
                                       if not all(title.startswith('ready-') for title in titles):
                                           time.sleep(.5)
                                           continue
+                                      assert sorted(titles)==sorted('ready-?tab='+str(t) for t in range(8))
                                       print('Verified eight URLs',key,titles,flush=True)
                                       return
                           time.sleep(.5)
