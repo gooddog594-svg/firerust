@@ -31,7 +31,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'test compilation' }
           .\checks.exe --test-threads=1
           if ($LASTEXITCODE) { throw 'preference regression' }
-          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=s -C lto=fat -C codegen-units=1 -o candidate.exe launcher.rs
+          rustc --cfg portable_defaults --edition=2021 -D warnings -C opt-level=z -C lto=fat -C codegen-units=1 -o candidate.exe launcher.rs
           if ($LASTEXITCODE) { throw 'compile' }
           python -m pip install lz4==4.4.4 pillow==11.3.0 psutil==7.0.0
           @'
@@ -157,7 +157,7 @@ jobs:
                   (root/'profile/user.js').write_text('user_pref("browser.sessionstore.interval", 5000);')
               launch=exe
               environment=os.environ.copy()
-              installed_trial=14<=i<38 and ((i-14)//2)%4 in (0,3)
+              installed_trial=14<=i<38 and ((i-14)//2)%4 in (1,2)
               if 14<=i<38: unchanged=marker.stat().st_mtime_ns
               if installed_trial:
                   unchanged=marker.stat().st_mtime_ns
