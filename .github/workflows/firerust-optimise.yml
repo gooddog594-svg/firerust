@@ -12,7 +12,7 @@ concurrency:
 jobs:
   desktop:
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 9
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -20,8 +20,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(8.25) -ge [DateTimeOffset]'2026-12-21T00:55:15Z') { throw 'Outside installer test window' }
-          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          if ([DateTimeOffset]::UtcNow.AddMinutes(9.25) -ge [DateTimeOffset]'2026-12-21T22:01:45Z') { throw 'Outside installer test window' }
+          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 2 --json status,conclusion,databaseId
+          if ($LASTEXITCODE) { throw 'Cannot check installer workflow status' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
       - uses: actions/checkout@v4
