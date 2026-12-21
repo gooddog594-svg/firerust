@@ -220,13 +220,25 @@ jobs:
               logo_source = driver.execute_script("return getComputedStyle(document.documentElement,'::before').backgroundImage")
               assert "chrome://branding/content/icon128.png" in logo_source, logo_source
               print("New tab image", logo_source)
+              def check_artwork(path):
+                  from PIL import Image, ImageChops
+                  assert driver.execute_script("""
+                    return [getComputedStyle(document.documentElement, '::before').content,
+                            getComputedStyle(document.body).display];
+                  """) == ['"Firefox"', 'none']
+                  driver.save_screenshot(path)
+                  image = Image.open(path).convert('RGB')
+                  canvas = Image.new('RGB', image.size, image.getpixel((4, 4)))
+                  bounds = ImageChops.difference(image, canvas).getbbox()
+                  print("Full artwork bounds", path, image.size, bounds, flush=True)
+                  assert bounds and all(abs(bounds[i] - image.size[i % 2] / 2) <= (125, 42)[i % 2] for i in range(4)), bounds
               assert driver.execute_script("return document.scripts.length") == 0
-              driver.save_screenshot("newtab.png")
+              check_artwork("newtab.png")
               with driver.context("chrome"):
                   driver.execute_script("Services.prefs.setIntPref('layout.css.prefers-color-scheme.content-override', 0)")
               driver.set_window_size(640, 510)
               time.sleep(.5)
-              driver.save_screenshot("darktab.png")
+              check_artwork("darktab.png")
               with driver.context("chrome"):
                   driver.execute_script("Services.prefs.clearUserPref('layout.css.prefers-color-scheme.content-override')")
               driver.set_window_size(900, 800)
@@ -302,11 +314,15 @@ jobs:
               for ($x=0; $x -lt $image.Width; $x+=4) {
                 for ($y=0; $y -lt $image.Height; $y+=4) {
                   $pixel = $image.GetPixel($x,$y)
-                  if ($x -gt $image.Width/2 -and $pixel.ToArgb() -ne $background) { $letters++ }
-                  if ($pixel.GetSaturation() -gt 0.4) {
-                    if (($x -ge $image.Width/2) -or [Math]::Abs($x-$image.Width/2) -gt 125 -or [Math]::Abs($y-$image.Height/2) -gt 65) { throw "Extra content on $url" }
-                    $count++
-                  }
+                  if ($pixel.ToArgb() -eq $background) { continue }
+                  $dx = $x - $image.Width/2
+                  $dy = [Math]::Abs($y - $image.Height/2)
+                  if ([Math]::Abs($dx) -gt 125 -or $dy -gt 42) { throw "Unexpected pixel at $x,$y on $url" }
+                  # Subpixel text edges can be saturated on dark backgrounds.
+                  if ($dx -gt 0) {
+                    if ($dy -gt 24) { throw "Unexpected pixel above or below wordmark at $x,$y on $url" }
+                    $letters++
+                  } elseif ($pixel.GetSaturation() -gt 0.4) { $count++ }
                 }
               }
               if ($count -lt 125 -or $letters -lt 35) { throw "Missing logo on $url ($count)" }
