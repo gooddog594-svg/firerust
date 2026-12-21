@@ -1,0 +1,130 @@
+name: Measure installed profile directory reuse on Windows
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/installed-profile-check.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: firerust-windows-optimise
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 2
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ([DateTimeOffset]::UtcNow.AddMinutes(2.25) -ge [DateTimeOffset]'2026-12-21T23:37:35Z') { throw 'Outside benchmark window' }
+          $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
+          if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+          gh release download v0.18.5-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
+          if ($LASTEXITCODE -or (Get-FileHash FireRust-Setup-x64.exe).Hash -ne '49c78e449f0a53bccb45b3f3f8a3993c2a383f70a509cd1e3a0a8aaa7262f19f') { throw 'Installer mismatch' }
+          $raw = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          if ($LASTEXITCODE) { throw 'Cannot read launcher' }
+          Remove-Item Env:GH_TOKEN
+          [IO.File]::WriteAllBytes("$PWD\launcher.rs", [Convert]::FromBase64String($raw))
+          $env:PYTHONUTF8 = '1'
+          # Stage only on the test machine. Check the exact source before compilation.
+          @'
+          from pathlib import Path
+          path = Path("launcher.rs")
+          source = path.read_bytes().decode()
+          if "fn ensure_profile(" not in source:
+              source = source.replace("fn launch(arguments:", "// An existing installed profile only needs a directory check. Keep the\n// recursive creation path for first launch, missing parents and errors.\nfn ensure_profile(profile: &std::path::Path) -> io::Result<()> {\n    if cfg!(installed_only) && profile.is_dir() {\n        return Ok(());\n    }\n    fs::create_dir_all(profile)\n}\n\n" + "fn launch(arguments:")
+              source = source.replace("fs::create_dir_all(&profile).map_err", "ensure_profile(&profile).map_err").rstrip() + "\n" + "\n#[cfg(installed_only)]\n#[test]\nfn installed_profile_directory_reuse() {\n    let root = env::temp_dir().join(format!(\"firerust-profile-{}-\u00e9\", process::id()));\n    let path = root.join(\"FireRust\").join(\"profile\");\n    fs::create_dir(&root).unwrap();\n    ensure_profile(&path).unwrap();\n    let file = path.join(\"prefs.js\");\n    fs::write(&file, b\"keep\").unwrap();\n    ensure_profile(&path).unwrap();\n    assert_eq!(fs::read(&file).unwrap(), b\"keep\");\n    assert!(ensure_profile(&file).is_err());\n    assert!(ensure_profile(&file.join(\"child\")).is_err());\n    assert_eq!(fs::read(&file).unwrap(), b\"keep\");\n    fs::remove_dir_all(root).unwrap();\n}\n"
+              path.write_bytes(source.encode())
+          '@ | python -
+          if ($LASTEXITCODE -or (Get-FileHash launcher.rs).Hash -ne 'bbda7191edb273d653126c28435adb15b0776df38f861c971d7375910084a603') { throw 'Unexpected source' }
+          rustc --edition=2021 --cfg installed_only -D warnings -C opt-level=s -C codegen-units=1 -C lto=fat -o FireRust.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $profile = "$env:LOCALAPPDATA\FireRust\profile"
+          if ((Test-Path $app) -or (Test-Path $profile)) { throw 'Expected fresh install' }
+          $setup = Start-Process .\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($setup.ExitCode -or !(Test-Path "$profile\prefs.js")) { throw 'Installed baseline missing' }
+          $seed = (Get-FileHash "$profile\prefs.js").Hash
+          $xul = (Get-FileHash "$app\runtime\xul.dll").Hash
+          $env:BENCH_PROFILE = $profile
+          @'
+
+          #[test]
+          fn installed_directory_cost() {
+              let dir = std::path::PathBuf::from(env::var_os("BENCH_PROFILE").unwrap());
+              assert!(dir.is_dir());
+              let mut old = Vec::new();
+              let mut new = Vec::new();
+              for (i, variant) in "ABABBABAABBAABABBA".chars().enumerate() {
+                  let start = std::time::Instant::now();
+                  for _ in 0..2000 {
+                      if variant == 'A' { fs::create_dir_all(&dir).unwrap(); }
+                      else { ensure_profile(&dir).unwrap(); }
+                  }
+                  let ns = start.elapsed().as_nanos() / 2000;
+                  if i >= 2 {
+                      if variant == 'A' { old.push(ns); } else { new.push(ns); }
+                  }
+              }
+              assert_eq!((old.len(),new.len()), (8,8));
+              println!("DIRECTORY_NS old={:?} new={:?}", old, new);
+          }
+          '@ | Add-Content launcher.rs -Encoding utf8NoBOM
+          rustc --test --edition=2021 --cfg installed_only -D warnings -C opt-level=s -o profile-tests.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'Test compilation failed' }
+          .\profile-tests.exe installed_ --nocapture --test-threads=1
+          if ($LASTEXITCODE -or (Get-FileHash "$profile\prefs.js").Hash -ne $seed) { throw 'Directory tests failed' }
+          Write-Host "Launcher bytes released=$((Get-Item "$app\FireRust.exe").Length) candidate=$((Get-Item FireRust.exe).Length)"
+          Copy-Item FireRust.exe "$app\FireRust.exe" -Force
+          $init = Start-Process "$app\FireRust.exe" -PassThru -Wait -ArgumentList '--initialize-homepage'
+          if ($init.ExitCode -or (Get-FileHash "$profile\prefs.js").Hash -ne $seed) { throw 'Profile changed' }
+          Add-Type -AssemblyName System.Drawing.Common
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $installedPrefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
+          @'
+          <!doctype html><style>
+          body { margin:0; background:#802020 }
+          #test { display:grid; grid-template-columns: 160px 1fr; height:200px }
+          #test.ok > i:first-child { background:rgb(12,180,74) }
+          #test.ok > i:last-child { background:rgb(25,67,214) }
+          </style><div id="test"><i></i><i></i></div><script>
+          const el = document.getElementById("test");
+          if ([1,2,3].reduce((a,b)=>a+b,0)===6 && el.firstChild.offsetWidth===160) el.classList.add("ok");
+          </script>
+          '@ | Set-Content render.html
+          $url = ([uri](Resolve-Path render.html).Path).AbsoluteUri
+          $renamed = "$app\FireRust renamed.exe"
+          Copy-Item "$app\FireRust.exe" $renamed
+          foreach ($exe in "$app\FireRust.exe",$renamed) {
+            $root = Split-Path $exe
+            foreach ($name in 'firefox.exe','xul.dll') {
+              $bin = "$root\runtime\$name"
+
+              $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($bin))
+              try {
+                $reader.BaseStream.Position = 60
+                $reader.BaseStream.Position = $reader.ReadInt32()
+                if ($reader.ReadUInt32() -ne 17744 -or $reader.ReadUInt16() -ne 34404) { throw "Expected AMD64 $name" }
+              } finally { $reader.Dispose() }
+            }
+            $shot = "$PWD\$(Split-Path $exe -Leaf).png"
+            $test = Start-Process $exe -ArgumentList ('-headless -window-size 800,600 -screenshot "{0}" -url "{1}"' -f $shot,$url) -PassThru -WindowStyle Hidden
+            if (!$test.WaitForExit(90000) -or $test.ExitCode) { throw "Launch failed $exe" }
+            $bitmap = [Drawing.Bitmap]::new($shot)
+            try {
+              foreach ($sample in @('80,80,12,180,74','320,80,25,67,214','80,350,128,32,32')) {
+                $x,$y,$r,$g,$b = [int[]]($sample.Split(','))
+                $p = $bitmap.GetPixel($x,$y)
+                if ([math]::Abs($p.R-$r) -gt 3 -or [math]::Abs($p.G-$g) -gt 3 -or [math]::Abs($p.B-$b) -gt 3) { throw "Bad pixel $p for $sample" }
+              }
+              Write-Host "PASS AMD64 JS CSS $exe"
+            } finally { $bitmap.Dispose() }
+          }
+          Remove-Item -LiteralPath $renamed
+          if (Test-Path "$app\profile") { throw 'Renamed launcher created a second profile' }
+          if (!(Test-Path "$env:LOCALAPPDATA\FireRust\profile\places.sqlite")) { throw "Installed profile missing" }
+          if ((Get-FileHash "$app\runtime\xul.dll").Hash -ne $xul) { throw 'Runtime drift' }
+          Write-Host 'PASS reused profile and unchanged installed Gecko'
