@@ -10,13 +10,13 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 2
+    timeout-minutes: 1
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(2.1) -ge [DateTimeOffset]'2026-12-21T23:37:35Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(1.1) -ge [DateTimeOffset]'2026-12-21T23:37:35Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -67,7 +67,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Test compilation failed' }
           $probe = Start-Process .\profile-tests.exe -ArgumentList 'installed_ --nocapture --test-threads=1' -Wait -PassThru -RedirectStandardOutput checks.txt
           Get-Content checks.txt
-          if ($probe.ExitCode -or !(Select-String checks.txt -SimpleMatch '4 passed; 0 failed') -or (Get-FileHash "$profile\prefs.js").Hash -ne $seed) { throw 'Directory tests failed' }
+          if ($probe.ExitCode -or !(Select-String -LiteralPath checks.txt -SimpleMatch -Pattern '4 passed; 0 failed') -or (Get-FileHash "$profile\prefs.js").Hash -ne $seed) { throw 'Directory tests failed' }
           Write-Host "Launcher bytes released=$((Get-Item "$app\FireRust.exe").Length) candidate=$((Get-Item FireRust.exe).Length)"
           Copy-Item FireRust.exe "$app\FireRust.exe" -Force
           $init = Start-Process "$app\FireRust.exe" -PassThru -Wait -ArgumentList '--initialize-homepage'
