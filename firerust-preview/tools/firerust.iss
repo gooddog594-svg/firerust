@@ -19,6 +19,7 @@ Source: "menu.css"; Flags: dontcopy
 Source: "settings.css"; Flags: dontcopy
 Source: "userContent.css"; Flags: dontcopy
 Source: "previous-tab.css"; Flags: dontcopy
+Source: "previous-v2-tab.css"; Flags: dontcopy
 Source: "home.html"; DestDir: "{app}\home"; Flags: ignoreversion
 Source: "firefox.png"; DestDir: "{app}\home"; Flags: ignoreversion
 Source: "userChrome.css"; DestDir: "{localappdata}\FireRust\profile\chrome"; Flags: onlyifdoesntexist uninsneveruninstall
@@ -42,31 +43,42 @@ Filename: "{app}\FireRust.exe"; Description: "Open FireRust"; Flags: postinstall
 var
   SeedProfile: Boolean;
 
+function UpgradeTabRules(const Stylesheet, SourceName: String;
+                         const Existing, Rules: AnsiString): Boolean;
+var
+  Previous, Updated: AnsiString;
+  Offset: Integer;
+begin
+  Result := False;
+  ExtractTemporaryFile(SourceName);
+  if not LoadStringFromFile(ExpandConstant('{tmp}\') + SourceName, Previous) then
+    RaiseException('Could not read the old tab style.');
+  if Length(Previous) = 0 then Exit;
+  Offset := Pos(String(Previous), String(Existing));
+  if (Offset = 0) or (Copy(Existing, Offset, Length(Previous)) <> Previous) then Exit;
+  { Replace only the exact old block. Preserve user rules on either side. }
+  Updated := Copy(Existing, 1, Offset - 1) + Rules +
+    Copy(Existing, Offset + Length(Previous), Length(Existing));
+  if not SaveStringToFile(Stylesheet, Updated, False) then
+    RaiseException('Could not upgrade the tab style.');
+  Result := True;
+end;
+
 procedure AppendStyles(Target, SourceName, Marker: String);
 var
   Stylesheet: String;
-  Existing, Rules, Previous: AnsiString;
-  Offset: Integer;
+  Existing, Rules: AnsiString;
 begin
   Stylesheet := ExpandConstant('{localappdata}\FireRust\profile\chrome\') + Target;
-  ExtractTemporaryFile(SourceName);
   if FileExists(Stylesheet) and not LoadStringFromFile(Stylesheet, Existing) then
     RaiseException('Could not read the FireRust toolbar stylesheet.');
+  ExtractTemporaryFile(SourceName);
   if not LoadStringFromFile(ExpandConstant('{tmp}\') + SourceName, Rules) then
     RaiseException('Could not read the FireRust menu styles.');
-  if SourceName = 'userContent.css' then begin
-    ExtractTemporaryFile('previous-tab.css');
-    if not LoadStringFromFile(ExpandConstant('{tmp}\previous-tab.css'), Previous) then
-      RaiseException('Could not read the old tab style.');
-    Offset := Pos(String(Previous), String(Existing));
-    if (Length(Previous) > 0) and (Offset > 0) and
-       (Copy(Existing, Offset, Length(Previous)) = Previous) then begin
-      Existing := Copy(Existing, 1, Offset - 1) + Rules +
-        Copy(Existing, Offset + Length(Previous), Length(Existing));
-      if not SaveStringToFile(Stylesheet, Existing, False) then
-        RaiseException('Could not upgrade the tab style.');
-      Exit;
-    end;
+  if (SourceName = 'userContent.css') and (Length(Existing) > 0) then begin
+    if Pos(String(Rules), String(Existing)) > 0 then Exit;
+    if UpgradeTabRules(Stylesheet, 'previous-v2-tab.css', Existing, Rules) then Exit;
+    if UpgradeTabRules(Stylesheet, 'previous-tab.css', Existing, Rules) then Exit;
   end;
   if Pos(Marker, String(Existing)) = 0 then
     if not SaveStringToFile(Stylesheet, #13#10 + Rules, True) then
