@@ -42,7 +42,8 @@ jobs:
           [Windows tests](https://github.com/gooddog594-svg/firerust/actions/runs/50919118237) covered desktop startup, JS/CSS rendering, both logo themes, profile reuse, upgrades and uninstall.
           EOF
           printf '\nInstaller SHA-256 `%s`\n' "$EXPECTED" >> notes.md
-          gh release create "$TAG" --draft --prerelease --target "$SOURCE" --title "FireRust 0.18.5 Preview 1 for Windows x64" --notes-file notes.md build/FireRust-Setup-x64.exe build/SHA256SUMS.txt
+          gh api "repos/$GH_REPO/compare/$SOURCE...$GITHUB_SHA" | jq -e '.status=="ahead" and (.files|length < 300) and all(.files[]; (.filename|startswith(".github/workflows/")) or .filename=="firerust-preview/optimisation.md")'
+          gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "FireRust 0.18.5 Preview 1 for Windows x64" --notes-file notes.md build/FireRust-Setup-x64.exe build/SHA256SUMS.txt
           gh release download "$TAG" -D staged
           check staged
           gh release edit "$TAG" --draft=false --prerelease
