@@ -16,7 +16,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(2.25) -ge [DateTimeOffset]'2026-12-21T23:37:35Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(2.1) -ge [DateTimeOffset]'2026-12-21T23:37:35Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -29,17 +29,7 @@ jobs:
           Remove-Item Env:GH_TOKEN
           [IO.File]::WriteAllBytes("$PWD\launcher.rs", [Convert]::FromBase64String($raw))
           $env:PYTHONUTF8 = '1'
-          # Stage only on the test machine. Check the exact source before compilation.
-          @'
-          from pathlib import Path
-          path = Path("launcher.rs")
-          source = path.read_bytes().decode()
-          if "fn ensure_profile(" not in source:
-              source = source.replace("fn launch(arguments:", "// An existing installed profile only needs a directory check. Keep the\n// recursive creation path for first launch, missing parents and errors.\nfn ensure_profile(profile: &std::path::Path) -> io::Result<()> {\n    if cfg!(installed_only) && profile.is_dir() {\n        return Ok(());\n    }\n    fs::create_dir_all(profile)\n}\n\n" + "fn launch(arguments:")
-              source = source.replace("fs::create_dir_all(&profile).map_err", "ensure_profile(&profile).map_err").rstrip() + "\n" + "\n#[cfg(installed_only)]\n#[test]\nfn installed_profile_directory_reuse() {\n    let root = env::temp_dir().join(format!(\"firerust-profile-{}-\u00e9\", process::id()));\n    let path = root.join(\"FireRust\").join(\"profile\");\n    fs::create_dir(&root).unwrap();\n    ensure_profile(&path).unwrap();\n    let file = path.join(\"prefs.js\");\n    fs::write(&file, b\"keep\").unwrap();\n    ensure_profile(&path).unwrap();\n    assert_eq!(fs::read(&file).unwrap(), b\"keep\");\n    assert!(ensure_profile(&file).is_err());\n    assert!(ensure_profile(&file.join(\"child\")).is_err());\n    assert_eq!(fs::read(&file).unwrap(), b\"keep\");\n    fs::remove_dir_all(root).unwrap();\n}\n"
-              path.write_bytes(source.encode())
-          '@ | python -
-          if ($LASTEXITCODE -or (Get-FileHash launcher.rs).Hash -ne 'bbda7191edb273d653126c28435adb15b0776df38f861c971d7375910084a603') { throw 'Unexpected source' }
+          if ((Get-FileHash launcher.rs).Hash -ne 'bbda7191edb273d653126c28435adb15b0776df38f861c971d7375910084a603') { throw 'Unexpected source' }
           rustc --edition=2021 --cfg installed_only -D warnings -C opt-level=s -C codegen-units=1 -C lto=fat -o FireRust.exe launcher.rs
           if ($LASTEXITCODE) { throw 'Compilation failed' }
           $app = "$env:LOCALAPPDATA\Programs\FireRust"
@@ -75,8 +65,9 @@ jobs:
           '@ | Add-Content launcher.rs -Encoding utf8NoBOM
           rustc --test --edition=2021 --cfg installed_only -D warnings -C opt-level=s -o profile-tests.exe launcher.rs
           if ($LASTEXITCODE) { throw 'Test compilation failed' }
-          .\profile-tests.exe installed_ --nocapture --test-threads=1
-          if ($LASTEXITCODE -or (Get-FileHash "$profile\prefs.js").Hash -ne $seed) { throw 'Directory tests failed' }
+          $probe = Start-Process .\profile-tests.exe -ArgumentList 'installed_ --nocapture --test-threads=1' -Wait -PassThru -RedirectStandardOutput checks.txt
+          Get-Content checks.txt
+          if ($probe.ExitCode -or !(Select-String checks.txt -SimpleMatch '4 passed; 0 failed') -or (Get-FileHash "$profile\prefs.js").Hash -ne $seed) { throw 'Directory tests failed' }
           Write-Host "Launcher bytes released=$((Get-Item "$app\FireRust.exe").Length) candidate=$((Get-Item FireRust.exe).Length)"
           Copy-Item FireRust.exe "$app\FireRust.exe" -Force
           $init = Start-Process "$app\FireRust.exe" -PassThru -Wait -ArgumentList '--initialize-homepage'
