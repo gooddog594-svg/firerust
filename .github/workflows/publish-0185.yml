@@ -1,0 +1,51 @@
+name: Publish verified FireRust 0.18.5 Windows preview
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/publish-0185.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: firerust-windows-optimise
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: gooddog594-svg/firerust
+      TAG: v0.18.5-preview.1
+      SOURCE: db5346d6c8be23b115df3585e313050f6f208a9e
+      EXPECTED: 49c78e449f0a53bccb45b3f3f8a3993c2a383f70a509cd1e3a0a8aaa7262f19f
+    steps:
+      - name: Verify original Windows artifact, stage and verify release downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$GH_REPO"
+          test "$(gh api repos/$GH_REPO/actions/runs/50919118237 --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          test "$(gh api repos/$GH_REPO/actions/runs --jq '[.workflow_runs[] | select(.status != "completed") | .id] | join(",")')" = "$GITHUB_RUN_ID"
+          gh run download 50919118237 -n windows-x64 -D build
+          check() {
+            (cd "$1"
+             printf '%s  FireRust-Setup-x64.exe\n' "$EXPECTED" | sha256sum -c -
+             test "$(tr -d '\r' < SHA256SUMS.txt)" = "$EXPECTED  FireRust-Setup-x64.exe")
+          }
+          check build
+          cat > notes.md <<'EOF'
+          Windows x64 installer only. Download **FireRust-Setup-x64.exe**. The installer retains its tested internal version 0.18.4.
+
+          Fresh installations use the logo-only new tab for Home. Existing homepages and custom styles are preserved. The smaller installed launcher keeps using your profile even when renamed.
+
+          Four paired Windows trials against installed v0.18.3 on the same Gecko runtime measured median responsive logo time of 649 → 609 ms, early private memory of 455 → 432 MiB and 9 → 7 processes. Early CPU rose from 1.56% to 1.79% of one core. Long idle performance remains unverified.
+
+          [Windows tests](https://github.com/gooddog594-svg/firerust/actions/runs/50919118237) covered desktop startup, JS/CSS rendering, both logo themes, profile reuse, upgrades and uninstall.
+          EOF
+          printf '\nInstaller SHA-256 `%s`\n' "$EXPECTED" >> notes.md
+          gh release create "$TAG" --draft --prerelease --target "$SOURCE" --title "FireRust 0.18.5 Preview 1 for Windows x64" --notes-file notes.md build/FireRust-Setup-x64.exe build/SHA256SUMS.txt
+          gh release download "$TAG" -D staged
+          check staged
+          gh release edit "$TAG" --draft=false --prerelease
+          gh release download "$TAG" -D published
+          check published
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName
