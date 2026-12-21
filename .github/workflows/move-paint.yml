@@ -1,4 +1,4 @@
-name: Installed home, eight tabs and background timer latency
+name: Measure CPU before and after desktop paint on independent installed profiles
 on:
   push:
     branches: [windows-preview]
@@ -10,278 +10,133 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 16
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(10.25) -ge [DateTimeOffset]'2026-12-21T22:01:45Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(16.25) -ge [DateTimeOffset]'2026-12-21T23:02:30Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
           gh release download v0.18.4-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
           if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '165a023ee7457a4fa0dd640953ec39c7ae7beb1c71d2f045115dc8f84023afb5') { throw 'Runtime mismatch' }
-          $setup = Start-Process .\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($setup.ExitCode) { throw 'Install failed' }
-          $app = "$env:LOCALAPPDATA\Programs\FireRust"
-          $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
-          $originalRuntime = (Get-FileHash "$app\runtime\xul.dll").Hash
-          $originalBrowser = (Get-FileHash "$app\runtime\firefox.exe").Hash
-          $style = "$env:LOCALAPPDATA\FireRust\profile\chrome\userContent.css"
-          $stockPrefs = (Get-FileHash $prefs).Hash
-          $stockPolicy = (Get-FileHash "$app\runtime\distribution\policies.json").Hash
-          Copy-Item "$app\FireRust.exe" A.exe
-          Copy-Item $style A.css
-          gh run download 50905683140 -R $env:GITHUB_REPOSITORY -n windows-x64 -D candidate
-          if ($LASTEXITCODE) { throw 'Installer artifact unavailable' }
-          if ((Get-FileHash candidate\FireRust-Setup-x64.exe).Hash -ne '8bbc5c44bbbbebbb744ad4a5b7cebb3a9b9008772a8f93bb92470155730ade7a') { throw 'Candidate mismatch' }
-          $upgrade = Start-Process .\candidate\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($upgrade.ExitCode -or (Get-FileHash $prefs).Hash -ne $stockPrefs) { throw 'Profile changed during upgrade' }
-          if ((Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser -or
-              (Get-FileHash "$app\runtime\distribution\policies.json").Hash -ne $stockPolicy) { throw 'Runtime or policy mismatch' }
-          Copy-Item "$app\FireRust.exe" B.exe
-          Copy-Item $style B.css
-          if ((Get-Item B.css).Length -ge (Get-Item A.css).Length) { throw 'Missing style upgrade' }
-          Write-Host "Styles after install and upgrade $((Get-Item A.css).Length) -> $((Get-Item B.css).Length)"
-          # Test the installed profile reader on disposable files using the same runtime.
-          $rust = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
-          if ($LASTEXITCODE) { throw 'Missing shared Rust source' }
-          [IO.File]::WriteAllBytes("$PWD\launcher.rs", [Convert]::FromBase64String($rust))
-          rustc --test --edition=2021 -D warnings -o installed-tests.exe launcher.rs
-          if ($LASTEXITCODE) { throw 'Test compile failure' }
-          .\installed-tests.exe installed_
-          if ($LASTEXITCODE) { throw 'Installed profile tests failed' }
-          rustc --edition=2021 -D warnings -C opt-level=s -o protected.exe launcher.rs
-          if ($LASTEXITCODE) { throw 'Installed launcher compile failure' }
-          $realLocal = $env:LOCALAPPDATA
-          try {
-            $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'isolated profile test'
-            $fixture = "$env:LOCALAPPDATA\FireRust\profile"
-            New-Item -ItemType Directory -Force $fixture | Out-Null
-            $file = Join-Path $fixture 'prefs.js'
-            $line = 'user_pref("browser.startup.homepage", "about:robots");'
-            foreach ($version in 'setup','protected') {
-              if ($version -eq 'protected') { Copy-Item -Force .\protected.exe "$app\FireRust.exe" }
-              foreach ($kind in 'utf16','nul','valid') {
-                if ($kind -eq 'utf16') { $bytes = [Text.Encoding]::Unicode.GetBytes($line) }
-                elseif ($kind -eq 'nul') { $bytes = [Text.Encoding]::UTF8.GetBytes($line + [char]0 + 'suffix') }
-                else { $bytes = [Text.Encoding]::UTF8.GetBytes($line) }
-                [IO.File]::WriteAllBytes($file,$bytes)
-                $before = (Get-FileHash $file).Hash
-                $proc = Start-Process "$app\FireRust.exe" -ArgumentList '--initialize-homepage' -PassThru
-                if (!$proc.WaitForExit(10000)) { $proc.Kill(); throw 'Profile test blocked' }
-                $after = (Get-FileHash $file).Hash
-                $same = $before -eq $after
-                Write-Host "PROFILE $version $kind exit=$($proc.ExitCode) unchanged=$same"
-                if ($kind -eq 'valid') {
-                  if ($proc.ExitCode -or ![IO.File]::ReadAllText($file).Contains($line)) { throw 'Valid homepage lost' }
-                  if ($version -eq 'setup') { $expected = $after }
-                  elseif ($after -ne $expected) { throw 'Valid preference output changed' }
-                } elseif ($version -eq 'protected' -and ($proc.ExitCode -ne 1 -or !$same)) {
-                  throw 'Malformed file was rewritten'
-                }
-              }
-            }
-          } finally {
-            $env:LOCALAPPDATA = $realLocal
-            Copy-Item -Force B.exe "$app\FireRust.exe"
-          }
-          if ((Get-FileHash $prefs).Hash -ne $stockPrefs) { throw 'Unexpected change to installed profile' }
+          gh run download 50907981500 -R $env:GITHUB_REPOSITORY -n windows-x64 -D candidate
+          if ($LASTEXITCODE -or (Get-FileHash candidate\FireRust-Setup-x64.exe).Hash -ne '8e0de0506a765a00aa69d4ec548229046b80829978fcebf1c784c975fb9d1d0d') { throw 'Candidate mismatch' }
+          $test = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/test-installed-start.py?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          if ($LASTEXITCODE) { throw 'Test unavailable' }
+          [IO.File]::WriteAllBytes("$PWD\desktop.py", [Convert]::FromBase64String($test))
           Remove-Item Env:GH_TOKEN
-          python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
-          if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $profile = "$env:LOCALAPPDATA\FireRust\profile"
+          if (Test-Path $profile) { throw 'Expected clean runner' }
+          $files = 'runtime\xul.dll','runtime\firefox.exe','runtime\distribution\policies.json','runtime\browser\omni.ja'
+          foreach ($arm in 'A','B') {
+            $setup = if ($arm -eq 'A') { '.\FireRust-Setup-x64.exe' } else { '.\candidate\FireRust-Setup-x64.exe' }
+            $proc = Start-Process $setup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($proc.ExitCode) { throw 'Install failed' }
+            $hashes = ($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ','
+            if ($arm -eq 'A') { $original = $hashes } elseif ($hashes -ne $original) { throw 'Different runtime or policies' }
+            Copy-Item "$app\FireRust.exe" "$arm.exe"
+            Move-Item -LiteralPath $profile -Destination "$profile-$arm"
+          }
+          Write-Host "Matched both signed runtime payloads and policies $original"
+          python -m pip install --quiet pillow==11.3.0 psutil==7.0.0
+          if ($LASTEXITCODE) { throw 'Dependency failure' }
           @'
-          import ctypes, os, shutil, subprocess, time, statistics, threading, re, json, socket
-          from pathlib import Path
-          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-          from PIL import ImageGrab
+          import collections
+          import json
+          import shutil
+          import statistics
+          import time
           import psutil
-          from selenium import webdriver
-          from selenium.webdriver.firefox.service import Service
-          from selenium.webdriver.support.ui import WebDriverWait
-          user=ctypes.windll.user32
-          user.SetProcessDPIAware()
-          local=Path(os.environ['LOCALAPPDATA'])
-          root=local/'Programs/FireRust'
-          prefs=local/'FireRust/profile/prefs.js'
-          exe=root/'FireRust.exe'
-          original=re.findall(r'^user_pref\("browser\.startup\.homepage", "(.*)"\);',prefs.read_text(encoding='utf-8'),re.M)
-          assert len(original)==1 and original[0].endswith('/home/home.html'),original
-          builds={'A':original[0],'B':'about:newtab','C':'about:newtab'}
-          styles=prefs.parent/'chrome/userContent.css'
-          css={k:Path(k+'.css').read_bytes() for k in ('A','B')}
-          sentinel=b'user_pref("firerust.test.multitab", 731);'
-          with prefs.open('ab') as out: out.write(b'\n'+sentinel+b'\n')
-          # Enable only local test automation in the disposable CI profile.
-          with socket.socket() as sock:
-              sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
-          override=prefs.with_name('user.js')
-          assert not override.exists()
-          def set_home(arm):
-              variant='A' if arm=='A' else 'B'
-              shutil.copyfile(variant+'.exe',exe)
-              styles.write_bytes(css[variant])
-              delay=3000 if arm=='C' else 5000
-              override.write_text('user_pref("marionette.port", '+str(port)+');\n'+
-                                  'user_pref("dom.timeout.throttling_delay", '+str(delay)+');\n'+
-                                  'user_pref("browser.startup.homepage", '+json.dumps(builds[arm])+');\n',encoding='ascii')
-          test_env=os.environ.copy()
-          test_env['MOZ_MARIONETTE']='1'
-          class Page(BaseHTTPRequestHandler):
-              def do_GET(self):
-                  if self.path=='/favicon.ico':
-                      self.send_error(404); return
-                  index=int(self.path.strip('/'))
-                  self.send_response(200)
-                  self.send_header('Content-Type','text/html; charset=utf-8')
-                  self.end_headers()
-                  self.wfile.write(f'''<!doctype html><title>loading {index}</title>
-          <style>html,body{{margin:0;background:rgb(12,34,56);color:white}} #check{{width:160px}}</style>
-          <p id=check>FireRust local page {index}</p><script>
-          requestAnimationFrame(()=>requestAnimationFrame(()=>{{
-            if (document.getElementById('check').offsetWidth===160 &&
-              [1,2,3].reduce((a,b)=>a+b)===6) document.title='FR page {index} ready';
-          }}));
-          // Model deferred work triggered after load while the page is hidden.
-          document.documentElement.dataset.delay = '-1';
-          setTimeout(()=>{{
-            const start=performance.now();
-            setTimeout(()=>{{document.documentElement.dataset.delay=String(performance.now()-start)}},125);
-          }},3500);
-          setInterval(()=>{{const end=performance.now()+8;
-            while(performance.now()<end) Math.sqrt(performance.now());}},500);
-          </script>'''.encode())
-              def log_message(self,*args): pass
-          def snapshot():
-              mem=0; cpu={}; count=0
-              for proc in psutil.process_iter(['exe','pid']):
-                  try:
-                      path=proc.info['exe']
-                      if not path or not Path(path).is_relative_to(root/'runtime'): continue
-                      mem+=proc.memory_info().private
-                      t=proc.cpu_times()
-                      cpu[(proc.pid,proc.create_time())]=t.user+t.system
-                      count+=1
-                  except (psutil.NoSuchProcess,psutil.AccessDenied): continue
-              return mem/1048576,cpu,count
-          def observe(seconds):
-              _,prev,_=snapshot(); used=0; memory=[]; count=[]
-              start=time.perf_counter()
-              for i in range(seconds):
-                  time.sleep(1)
-                  ram,cpu,n=snapshot()
-                  used+=sum(max(0,v-prev.get(k,0)) for k,v in cpu.items())
-                  prev=cpu;memory.append(ram);count.append(n)
-              return statistics.median(memory),100*used/(time.perf_counter()-start),statistics.median(count)
-          def focus(hwnd):
-              if user.GetForegroundWindow()!=hwnd:
-                  user.keybd_event(18,0,0,0);user.keybd_event(18,0,2,0)
-                  user.SetForegroundWindow(hwnd)
-              for _ in range(10):
-                  if user.GetForegroundWindow()==hwnd: return
-                  time.sleep(.03)
-              raise RuntimeError('Browser did not gain focus')
-          def center(hwnd):
-              rect=(ctypes.c_long*4)()
-              assert user.GetWindowRect(hwnd,rect)
-              x,y,w,h=rect
-              return ((x+w)//2,(y+h)//2)
-          def logo(hwnd):
-              cx,cy=center(hwnd)
-              pixels=ImageGrab.grab((cx-180,cy-120,cx+180,cy+180)).resize((90,75))
-              return sum(r>210 and g<165 and b<100 for r,g,b in pixels.getdata())>20
-          def start_browser():
-              start=time.perf_counter()
-              p=subprocess.Popen([exe],env=test_env); assert p.wait(10)==0
-              while time.perf_counter()-start<30:
-                  hwnd=user.FindWindowW("MozillaWindowClass",None)
-                  if hwnd and user.IsWindowVisible(hwnd):
-                      pid=ctypes.c_ulong();user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
-                      try:
-                          if Path(psutil.Process(pid.value).exe())==root/'runtime/firefox.exe':
-                              focus(hwnd)
-                              response=ctypes.c_size_t()
-                              if logo(hwnd) and user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response)):
-                                  return hwnd,psutil.Process(pid.value),1000*(time.perf_counter()-start)
-                      except (psutil.NoSuchProcess,OSError): pass
-                  time.sleep(.01)
-              raise RuntimeError('No responsive Gecko logo')
-          with ThreadingHTTPServer(('127.0.0.1',0),Page) as server:
-              threading.Thread(target=server.serve_forever,daemon=True).start()
-              url='http://127.0.0.1:'+str(server.server_port)
-              results={k:[] for k in builds}
-              # One warmup per arm. Rotate every arm through all three positions.
-              for i,arm in enumerate('CBA'+'ABC'+'BCA'+'CAB'):
-                  assert snapshot()[2]==0
-                  set_home(arm)
-                  hwnd,browser,paint=start_browser()
-                  opt=webdriver.FirefoxOptions()
-                  opt.binary_location=str(root/'runtime/firefox.exe')
-                  svc=Service(service_args=['--connect-existing','--marionette-host','127.0.0.1','--marionette-port',str(port)])
-                  with webdriver.Firefox(options=opt,service=svc) as d:
-                      assert d.capabilities['moz:processID']==browser.pid
-                      first=d.current_window_handle
-                      assert d.current_url==builds[arm],(arm,d.current_url)
-                      # about:newtab is privileged. Check the rendered window without injecting scripts.
-                      assert logo(hwnd)
-                      time.sleep(3)
-                      one=observe(6)
-                      pre=snapshot()[1]
-                      tabs=[]
-                      for index in range(1,9):
-                          d.switch_to.new_window('tab')
-                          tabs.append(d.current_window_handle)
-                          d.get(url+'/'+str(index))
-                          WebDriverWait(d,10,poll_frequency=.05).until(lambda x:x.title=='FR page '+str(index)+' ready')
-                      assert len(d.window_handles)==9
-                      d.switch_to.window(first)
-                      time.sleep(6)
-                      post=snapshot()[1]
-                      load_cpu=sum(max(0,v-pre.get(k,0)) for k,v in post.items())
-                      assert logo(hwnd),'Missing homepage logo'
-                      eight=observe(9)
-                      delayed=[]
-                      returns=[]
-                      for slot,tab in enumerate(tabs*3):
-                          index=slot%8+1
-                          start=time.perf_counter()
-                          d.switch_to.window(tab)
-                          result=d.execute_async_script("""
-                              const done=arguments[0];
-                              requestAnimationFrame(()=>requestAnimationFrame(()=>done(
-                                  [document.title,document.visibilityState,getComputedStyle(document.body).backgroundColor,Number(document.documentElement.dataset.delay)])));
-                          """)
-                          if slot<8: delayed.append(result[3])
-                          assert result[:3]==['FR page '+str(index)+' ready','visible','rgb(12, 34, 56)'],result
-                          returns.append(1000*(time.perf_counter()-start))
-                      assert len(delayed)==8 and all(v==-1 or v>0 for v in delayed),delayed
-                      for tab in tabs:
-                          d.switch_to.window(tab); d.close()
-                      d.switch_to.window(first)
-                      assert d.window_handles==[first]
-                  if browser.is_running():
-                      user.PostMessageW(hwnd,0x10,0,0);browser.wait(20)
-                  for _ in range(40):
-                      if snapshot()[2]==0: break
-                      time.sleep(.25)
-                  assert snapshot()[2]==0 and sentinel in prefs.read_bytes()
-                  row={'paintMs':paint,'oneMiB':one[0],'oneCpu':one[1],'oneProcesses':one[2],
-                       'eightMiB':eight[0],'eightCpu':eight[1],'eightProcesses':eight[2],
-                       'returnMs':statistics.median(returns),'tabCpuSeconds':load_cpu,
-                       'delayedTaskMs':statistics.median(delayed),'missed':delayed.count(-1)}
-                  print('WARMUP' if i<3 else 'RESULT',arm,json.dumps(row),flush=True)
-                  if i>=3: results[arm].append(row)
-              for arm,rows in results.items():
-                  print('MEDIAN',arm,json.dumps({k:statistics.median(r[k] for r in rows) for k in rows[0]}),flush=True)
-              server.shutdown()
-          override.unlink()
-          shutil.copyfile('B.exe',exe)
-          styles.write_bytes(css['B'])
-          print('PASS all 96 local page loads, unique tab title and CSS repaint, no runtime process leaks, retained profile',flush=True)
-          print('Home URLs',builds)
-          '@ | Set-Content -Encoding utf8NoBOM tabs.py
-          python -u tabs.py
-          if ($LASTEXITCODE) { throw 'Multi-tab comparison failed' }
-          if ((Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime changed' }
+          from desktop import app, runtime, profile, prefs, snapshot, launch, logo, close, focus
+
+          def role(proc, parent):
+              if proc.pid == parent:
+                  return 'parent'
+              if proc.name().lower() != 'firefox.exe':
+                  return 'helpers'
+              try:
+                  args = set(proc.cmdline())
+              except psutil.AccessDenied:
+                  return 'other'
+              for key in ('gpu', 'socket', 'rdd', 'utility', 'tab'):
+                  if key in args:
+                      return key
+              return 'other'
+
+          def sample(browser, paint):
+              previous = {}
+              roles = {}
+              buckets = collections.defaultdict(collections.Counter)
+              ram = []
+              count = []
+              totals = {}
+              clock = time.perf_counter()
+              for t in [0, 3, 10, 20, 30, 40, 50, 60, 70, 80, 90]:
+                  time.sleep(max(0, clock + t - time.perf_counter()))
+                  mib, cpu = snapshot()
+                  assert browser.is_running() and cpu
+                  phase = 'startup' if t <= 3 else 'early' if t == 10 else 'middle' if t <= 30 else 'settled'
+                  for key, value in cpu.items():
+                      if key not in roles:
+                          try:
+                              roles[key] = role(psutil.Process(key[0]), browser.pid)
+                          except psutil.NoSuchProcess:
+                              roles[key] = 'other'
+                      buckets[phase][roles[key]] += max(0, value - previous.get(key, 0))
+                  if t >= 30:
+                      ram.append(mib)
+                      count.append(len(cpu))
+                  totals[t] = sum(cpu.values())
+                  previous = cpu
+              sec = {name: sum(parts.values()) for name, parts in buckets.items()}
+              print('CPU_BY_ROLE',json.dumps(buckets),flush=True)
+              return {'paintMs':paint, 'privateMiB':statistics.median(ram),'processes':statistics.median(count),
+                      'cpuAt3':totals[3], 'cpuAt10':totals[10], 'cpuAt30':totals[30], 'cpuAt90':totals[90],
+                      'earlyPct':100*sec['early']/7, 'middlePct':100*sec['middle']/20,
+                      'settledPct':100*sec['settled']/60, 'settledParentSec':buckets['settled']['parent'],
+                      'settledGpuSec':buckets['settled']['gpu']}
+
+          arms = {'A':(app/'home/home.html').as_uri(),'B':'about:newtab'}
+          results = {key:[] for key in arms}
+          for i, arm in enumerate('BA' + 'ABBABAAB'):
+              assert not snapshot()[1] and not profile.exists()
+              home = arms[arm]
+              saved = profile.with_name('profile-'+arm)
+              saved.rename(profile)
+              marker = f'user_pref("firerust.test.owner", "{arm}");'.encode()
+              if i < 2:
+                  assert ('user_pref("browser.startup.homepage", "' + home + '");').encode() in prefs.read_bytes()
+                  assert not (profile/'user.js').exists()
+                  # Installer defaults remain untouched. Exclude onboarding only in these CI profiles.
+                  (profile/'user.js').write_text('user_pref("browser.preonboarding.enabled", false);\n',encoding='ascii')
+                  with prefs.open('ab') as out:
+                      out.write(b'\n'+marker+b'\n')
+              assert marker in prefs.read_bytes()
+              shutil.copyfile(arm+'.exe', app/'FireRust.exe')
+              hwnd, browser, paint = launch()
+              try:
+                  if i < 2:
+                      time.sleep(15)
+                  else:
+                      row = sample(browser,paint)
+                      results[arm].append(row)
+                      print('RESULT',arm,json.dumps(row),flush=True)
+                  focus(hwnd)
+                  assert logo(hwnd), (arm,i)
+              finally:
+                  close(hwnd,browser)
+              assert marker in prefs.read_bytes() and not snapshot()[1]
+              profile.rename(saved)
+          for arm, rows in results.items():
+              assert len(rows)==4
+              print('MEDIAN',arm,json.dumps({k:statistics.median(row[k] for row in rows) for k in rows[0]}))
+          print('PASS 8 measured 90 s desktop runs on independent reused profiles')
+          '@ | Set-Content -Encoding utf8NoBOM idle.py
+          python -u idle.py
+          if ($LASTEXITCODE) { throw 'Idle verification failed' }
+          if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
