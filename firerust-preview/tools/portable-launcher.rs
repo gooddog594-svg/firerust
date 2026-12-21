@@ -131,6 +131,15 @@ fn replace_profile_file(profile: &std::path::Path, name: &str, parts: &[&str]) -
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "Profile temporary files busy"))
 }
 
+// An existing installed profile only needs a directory check. Keep the
+// recursive creation path for first launch, missing parents and errors.
+fn ensure_profile(profile: &std::path::Path) -> io::Result<()> {
+    if cfg!(installed_only) && profile.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(profile)
+}
+
 fn launch(arguments: &[OsString]) -> io::Result<i32> {
     let launcher = env::current_exe()?;
     let folder = launcher
@@ -168,7 +177,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
     } else {
         folder.join("profile")
     };
-    fs::create_dir_all(&profile).map_err(|error| {
+    ensure_profile(&profile).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!(
@@ -406,4 +415,21 @@ fn installed_profile_rejects_embedded_nuls() {
         assert_eq!(fs::read_dir(&profile).unwrap().count(), 1);
     }
     fs::remove_dir_all(folder).unwrap();
+}
+
+#[cfg(installed_only)]
+#[test]
+fn installed_profile_directory_reuse() {
+    let root = env::temp_dir().join(format!("firerust-profile-{}-é", process::id()));
+    let path = root.join("FireRust").join("profile");
+    fs::create_dir(&root).unwrap();
+    ensure_profile(&path).unwrap();
+    let file = path.join("prefs.js");
+    fs::write(&file, b"keep").unwrap();
+    ensure_profile(&path).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"keep");
+    assert!(ensure_profile(&file).is_err());
+    assert!(ensure_profile(&file.join("child")).is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"keep");
+    fs::remove_dir_all(root).unwrap();
 }
