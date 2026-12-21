@@ -43,6 +43,11 @@ fn seed_homepage(folder: &std::path::Path, profile: &std::path::Path, url: &str)
         let bytes = usize::try_from(file.metadata()?.len()).map_err(io::Error::other)?;
         data.try_reserve_exact(bytes.saturating_add(url.len() + 512)).map_err(io::Error::other)?;
         file.read_to_string(&mut data)?;
+        // UTF-16 without a BOM can pass the UTF-8 check. Never mix binary
+        // preferences with text defaults or replace the user's original.
+        if data.as_bytes().contains(&0) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "NUL byte in prefs.js"));
+        }
         Ok(data)
     }) {
         Ok(value) => value,
@@ -376,5 +381,23 @@ fn installed_homepage_migration_preserves_utf8_bom() {
     assert_eq!(fs::read_to_string(&prefs).unwrap(), expected);
     seed_homepage(&folder, &profile, INSTALLED_HOME).unwrap();
     assert_eq!(fs::read_to_string(&prefs).unwrap(), expected);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn installed_profile_rejects_embedded_nuls() {
+    let folder = env::temp_dir().join(format!("firerust-installed-nul-{}", process::id()));
+    let profile = folder.join("installed-profile");
+    fs::create_dir_all(&profile).unwrap();
+    let prefs = profile.join("prefs.js");
+    let text = "user_pref(\"browser.startup.homepage\", \"about:robots\");\r\n";
+    let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for bytes in [utf16, format!("{text}\0trailing").into_bytes()] {
+        fs::write(&prefs, &bytes).unwrap();
+        let err = seed_homepage(&folder, &profile, INSTALLED_HOME).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read(&prefs).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&profile).unwrap().count(), 1);
+    }
     fs::remove_dir_all(folder).unwrap();
 }
