@@ -53,7 +53,8 @@ fn seed_homepage(folder: &std::path::Path, profile: &std::path::Path, url: &str)
         Ok(value) => value,
         // An incomplete portable extraction may lack the initial prefs file.
         // Keep installed profiles and unreadable files on the error path.
-        Err(e) if e.kind() == io::ErrorKind::NotFound && profile == folder.join("profile") => {
+        Err(e) if !cfg!(installed_only)
+            && e.kind() == io::ErrorKind::NotFound && profile == folder.join("profile") => {
             #[cfg(portable_defaults)]
             let seed = include_str!("prefs.js");
             #[cfg(not(portable_defaults))]
@@ -135,10 +136,11 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
     let folder = launcher
         .parent()
         .ok_or_else(|| io::Error::other("Could not locate the browser folder"))?;
-    let installed = launcher
-        .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("FireRust.exe"));
-    let portable = launcher.file_name().is_some_and(|name|
+    // Pin the installer build to the per-user profile even if the EXE is renamed.
+    // The compiler can then discard the relocation and filename selection paths.
+    let installed = cfg!(installed_only)
+        || launcher.file_name().is_some_and(|name| name.eq_ignore_ascii_case("FireRust.exe"));
+    let portable = !installed && launcher.file_name().is_some_and(|name|
         name.eq_ignore_ascii_case("FireRust-Portable.exe"));
     let runtime = if installed || portable {
         folder.join("runtime")
@@ -149,7 +151,11 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
     if !browser.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Missing Firefox runtime. Reinstall FireRust or extract the entire portable ZIP.",
+            if installed {
+                "Missing Firefox runtime. Reinstall FireRust."
+            } else {
+                "Missing Firefox runtime. Reinstall FireRust or extract the entire portable ZIP."
+            },
         ));
     }
 
