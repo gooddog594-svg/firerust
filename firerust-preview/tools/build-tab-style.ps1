@@ -1,5 +1,5 @@
-# The blank tab accepts CSS gradients but loads no image resources. Compile
-# the bundled icon into horizontal colour stops once, during packaging.
+# New profiles use Gecko's local branding resource directly. Reconstruct the
+# old gradient blocks only so Setup can recognise unedited profile styles.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing.Common
 $source = [Drawing.Bitmap]::new((Join-Path $PSScriptRoot 'firefox.png'))
@@ -77,4 +77,7 @@ $template = [IO.File]::ReadAllText($file)
 if (!$template.Contains('LOGO_ROWS')) { throw 'Missing tab logo placeholder.' }
 $legacy = $template.Replace('LOGO_ROWS', ($original -join (',' + [Environment]::NewLine)))
 [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'previous-tab.css'), $legacy)
-[IO.File]::WriteAllText($file, $template.Replace('LOGO_ROWS', ($rows -join (',' + [Environment]::NewLine))))
+$prior = $template.Replace('LOGO_ROWS', ($rows -join (',' + [Environment]::NewLine)))
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'previous-v2-tab.css'), $prior)
+$branding = 'url("chrome://branding/content/icon128.png") 0 center / min(76px, 26vw) auto no-repeat'
+[IO.File]::WriteAllText($file, $template.Replace('LOGO_ROWS', $branding))
