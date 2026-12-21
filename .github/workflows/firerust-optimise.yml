@@ -18,7 +18,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(8.25) -ge [DateTimeOffset]'2026-12-21T22:01:45Z') { throw 'Outside installer test window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(8.25) -ge [DateTimeOffset]'2026-12-21T23:02:30Z') { throw 'Outside installer test window' }
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 2 --json status,conclusion,databaseId
           if ($LASTEXITCODE) { throw 'Cannot check installer workflow status' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -51,12 +51,25 @@ jobs:
             Copy-Item -LiteralPath "source/firerust-preview/$file" -Destination .
           }
           (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
-          rustc --test --edition=2021 -D warnings -o installed-profile-tests.exe portable-launcher.rs
+          rustc --test --edition=2021 --cfg installed_only -D warnings -o installed-profile-tests.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Profile test compilation failed' }
           .\installed-profile-tests.exe installed_
           if ($LASTEXITCODE) { throw 'Installed profile regression' }
-          rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
-          if ($LASTEXITCODE) { throw 'Rust compilation failed' }
+          # Compare identical sources to isolate launcher specialization and link-time optimization.
+          New-Item -ItemType Directory -Path 'control','specialized' | Out-Null
+          rustc --edition=2021 -D warnings -C opt-level=s -o control\FireRust.exe portable-launcher.rs
+          if ($LASTEXITCODE) { throw 'Control compilation failed' }
+          rustc --edition=2021 --cfg installed_only -D warnings -C opt-level=s -o specialized\FireRust.exe portable-launcher.rs
+          if ($LASTEXITCODE) { throw 'Specialized launcher compilation failed' }
+          rustc --edition=2021 --cfg installed_only -D warnings -C opt-level=s -C codegen-units=1 -C lto=fat -o FireRust.exe portable-launcher.rs
+          if ($LASTEXITCODE) { throw 'Installed launcher compilation failed' }
+          $before = (Get-Item control\FireRust.exe).Length
+          $specialized = (Get-Item specialized\FireRust.exe).Length
+          $linked = (Get-Item FireRust.exe).Length
+          if ($specialized -le $linked) { Copy-Item specialized\FireRust.exe FireRust.exe -Force }
+          $after = (Get-Item FireRust.exe).Length
+          Write-Host "Launcher bytes control=$before specialized=$specialized LTO=$linked selected=$after"
+          if ($after -ge $before) { throw 'Launcher size regression' }
           if (!(Test-Path -LiteralPath MozillaSetup.exe)) {
             curl.exe -fsSL --retry 3 'https://archive.mozilla.org/pub/firefox/releases/162.0/win64/en-GB/Firefox%20Setup%20162.0.exe' -o MozillaSetup.exe
             if ($LASTEXITCODE) { throw 'Mozilla download failed' }
@@ -92,7 +105,37 @@ jobs:
           } finally { $config.Dispose() }
           $policy.policies.SearchEngines.Remove = @($providers | Where-Object { $_ -and $_ -ne 'Google' } | Sort-Object -Unique)
           $policy | ConvertTo-Json -Depth 10 | Set-Content policies.json -Encoding utf8NoBOM
-          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp firerust.iss
+      - name: Prepare one reusable default profile and compile Windows setup
+        shell: pwsh
+        run: |
+          # Home now uses a built-in URI. No installation path belongs in the profile.
+          # Generate it with the same Rust code as Setup, inside an isolated directory.
+          $stage = Join-Path $env:RUNNER_TEMP 'FireRust seed'
+          $profile = Join-Path $stage 'Local\FireRust\profile'
+          New-Item -ItemType Directory -Path "$stage\runtime",$profile -Force | Out-Null
+          Copy-Item core\firefox.exe "$stage\runtime\firefox.exe"
+          $savedLocal = $env:LOCALAPPDATA
+          try {
+            $env:LOCALAPPDATA = Join-Path $stage 'Local'
+            foreach ($launcher in 'control\FireRust.exe','FireRust.exe') {
+              Copy-Item -LiteralPath $launcher -Destination "$stage\FireRust.exe" -Force
+              Copy-Item -LiteralPath prefs.js -Destination "$profile\prefs.js" -Force
+              $proc = Start-Process "$stage\FireRust.exe" -ArgumentList '--initialize-homepage' -PassThru
+              if (!$proc.WaitForExit(10000)) { $proc.Kill(); throw 'Seed generation blocked' }
+              if ($proc.ExitCode) { throw "Seed generation failed for $launcher" }
+              $hash = (Get-FileHash "$profile\prefs.js").Hash
+              if ($launcher -eq 'control\FireRust.exe') { $expected = $hash }
+              elseif ($hash -ne $expected) { throw 'Installed defaults differ from control' }
+            }
+            $text = [IO.File]::ReadAllText("$profile\prefs.js")
+            if (!$text.Contains('user_pref("browser.startup.homepage", "about:newtab");') -or
+                $text.Contains('file:///') -or $text.Contains($stage)) { throw 'Unexpected home or build path' }
+            Copy-Item -LiteralPath "$profile\prefs.js" -Destination installed-prefs.js
+            Write-Host "PASS prepared defaults match reference bytes $hash"
+          } finally {
+            $env:LOCALAPPDATA = $savedLocal
+          }
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp /DPreparedProfile=1 firerust.iss
           if ($LASTEXITCODE) { throw 'Inno Setup failed' }
       - name: Hash Windows installer
         shell: pwsh
@@ -149,8 +192,26 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\FireRust"
           if ($env:GH_TOKEN) { throw 'Unexpected GitHub credentials in installer environment' }
           $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or (Test-Path $app) -or (Test-Path (Split-Path $prefs))) {
+            throw 'Installer benchmark requires a clean disposable runner'
+          }
+          $baseline = Start-Process .\installed-control\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($baseline.ExitCode -or !(Test-Path $prefs)) { throw 'Control install failed' }
+          $payload = 'runtime\xul.dll','runtime\firefox.exe','runtime\browser\omni.ja','runtime\distribution\policies.json','home\home.html','home\firefox.png'
+          $verified = ($payload | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ','
+          Copy-Item -LiteralPath "$app\FireRust.exe" -Destination installed-control\FireRust.exe
+          $clean = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($clean.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $prefs)) { throw 'Control uninstall failed' }
+          Rename-Item -LiteralPath (Split-Path $prefs) -NewName profile-0183
           $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode -or !(Test-Path $prefs)) { throw 'Installation failed' }
+          if ((Get-FileHash $prefs).Hash -ne (Get-FileHash installed-prefs.js).Hash) { throw 'Fresh profile differs from prepared defaults' }
+          if ((Get-FileHash "$app\FireRust.exe").Hash -ne (Get-FileHash FireRust.exe).Hash) { throw 'Wrong installed launcher' }
+          if ((($payload | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $verified) {
+            throw 'Control and candidate runtime, policies or Home differ'
+          }
+          Write-Host "PASS identical 0.18.3 runtime, policies and artwork $verified"
+          Write-Host 'PASS installed seed and specialized launcher hashes'
           $priorLocal = $env:LOCALAPPDATA
           try {
             $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'profile-error-test'
@@ -192,8 +253,23 @@ jobs:
           Add-Type -AssemblyName System.Drawing.Common
           python -m pip install --quiet selenium psutil==7.0.0 pillow==11.3.0
           if ($LASTEXITCODE) { throw 'Selenium setup failed' }
-          python -u test-installed-start.py
-          if ($LASTEXITCODE) { throw 'Installed profile startup check failed' }
+          # Freeze the runtime only on this disposable host, after testing the shipped policy.
+          # Restore the exact installed bytes before continuing product checks.
+          $policyFile = "$app\runtime\distribution\policies.json"
+          $savedPolicy = [IO.File]::ReadAllBytes($policyFile)
+          try {
+            $bench = Get-Content -Raw $policyFile | ConvertFrom-Json -AsHashtable
+            $bench.policies['DisableAppUpdate'] = $true
+            $bench | ConvertTo-Json -Depth 12 | Set-Content $policyFile -Encoding utf8NoBOM
+            python -u test-installed-start.py --compare-installed
+            if ($LASTEXITCODE) { throw 'Installed profile startup check failed' }
+          } finally { [IO.File]::WriteAllBytes($policyFile, $savedPolicy) }
+          foreach ($i in 0..($payload.Count-1)) {
+            $file = $payload[$i]
+            $current = (Get-FileHash "$app\$file").Hash
+            if ($current -ne $verified.Split(',')[$i]) { throw "Changed $file after startup trials ($current)" }
+          }
+          Write-Host 'PASS matched runtime and restored original policies after desktop trials'
           @'
           import os
           from pathlib import Path
@@ -363,7 +439,9 @@ jobs:
           </script>
           '@ | Set-Content render.html
           $url = ([uri](Resolve-Path render.html).Path).AbsoluteUri
-          foreach ($exe in "$app\FireRust.exe") {
+          $renamed = "$app\FireRust renamed.exe"
+          Copy-Item "$app\FireRust.exe" $renamed
+          foreach ($exe in "$app\FireRust.exe",$renamed) {
             $root = Split-Path $exe
             foreach ($name in 'firefox.exe','xul.dll') {
               $bin = "$root\runtime\$name"
@@ -388,6 +466,8 @@ jobs:
               Write-Host "PASS AMD64 JS CSS $exe"
             } finally { $bitmap.Dispose() }
           }
+          Remove-Item -LiteralPath $renamed
+          if (Test-Path "$app\profile") { throw 'Renamed launcher created a second profile' }
           if (!(Test-Path "$env:LOCALAPPDATA\FireRust\profile\places.sqlite")) { throw "Installed profile missing" }
           $runtimeHash = (Get-FileHash "$app\runtime\xul.dll").Hash
           $original = Get-Content $installedPrefs -Raw
