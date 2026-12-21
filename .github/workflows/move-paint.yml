@@ -1,4 +1,4 @@
-name: Compare new-tab styles on installed Gecko
+name: Reverse native homepage order and measure settled CPU on installed Gecko
 on:
   push:
     branches: [windows-preview]
@@ -10,13 +10,13 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 11
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(6) -ge [DateTimeOffset]'2026-12-21T00:55:15Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(12) -ge [DateTimeOffset]'2026-12-21T00:55:15Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -29,173 +29,183 @@ jobs:
           $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
           $originalRuntime = (Get-FileHash "$app\runtime\xul.dll").Hash
           $originalBrowser = (Get-FileHash "$app\runtime\firefox.exe").Hash
-          $src = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/userContent.css?ref=$env:GITHUB_SHA" --jq .content | Out-String
-          if ($LASTEXITCODE) { throw 'Failed to read template' }
-          [IO.File]::WriteAllBytes("$PWD\userContent.css",[Convert]::FromBase64String($src))
-          Copy-Item userContent.css template.css
-          Copy-Item "$app\home\firefox.png" firefox.png
+          Remove-Item Env:GH_TOKEN
+          python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
+          if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
           @'
-          # The blank tab accepts CSS gradients but loads no image resources. Compile
-          # the bundled icon into horizontal colour stops once, during packaging.
-          $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Drawing.Common
-          $source = [Drawing.Bitmap]::new((Join-Path $PSScriptRoot 'firefox.png'))
-          $size = 76
-          $original = [Collections.Generic.List[string]]::new()
-          $previous = [Collections.Generic.List[string]]::new()
-          # Split at the worst interpolation error until each premultiplied channel
-          # differs by at most three levels. Keep hard edges and smooth colour ramps.
-          function Get-GradientStops($pixels) {
-              $last = $pixels.Count - 1
-              $channels = foreach ($p in $pixels) {
-                  $a = $p.A / 255.0
-                  ,@(($p.R * $a), ($p.G * $a), ($p.B * $a), $p.A)
-              }
-              $pending = [Collections.Generic.Stack[int]]::new()
-              $pending.Push($last)
-              $left = 0
-              $keep = [Collections.Generic.List[int]]::new()
-              $keep.Add(0)
-              while ($pending.Count) {
-                  $right = $pending.Peek()
-                  $worst = 3.0
-                  $split = 0
-                  for ($i = $left + 1; $i -lt $right; $i++) {
-                      $t = ($i - $left) / ($right - $left)
-                      for ($c = 0; $c -lt 4; $c++) {
-                          $predicted = (1 - $t) * $channels[$left][$c] + $t * $channels[$right][$c]
-                          $delta = [Math]::Abs($predicted - $channels[$i][$c])
-                          if ($delta -gt $worst) {
-                              $worst = $delta
-                              $split = $i
-                          }
-                      }
-                  }
-                  if ($split) {
-                      $pending.Push($split)
-                  } else {
-                      $left = $pending.Pop()
-                      $keep.Add($left)
-                  }
-              }
-              foreach ($x in $keep) {
-                  $p = $pixels[$x]
-                  $hex = '#{0:x2}{1:x2}{2:x2}' -f $p.R, $p.G, $p.B
-                  if ($p.A -ne 255) { $hex += $p.A.ToString('x2') }
-                  if ($x -gt 0 -and $x -lt $last) {
-                      $hex += ' ' + ($x * 100 / $last).ToString('0.###', [cultureinfo]::InvariantCulture) + '%'
-                  }
-                  $hex
-              }
-          }
-          try {
-              $icon = [Drawing.Bitmap]::new($source, $size, $size)
-              try {
-                  $rows = for ($y = 0; $y -lt $size; $y++) {
-                      $pixels = for ($x = 0; $x -lt $size; $x++) {
-                          $icon.GetPixel($x, $y)
-                      }
-                      $stops = Get-GradientStops $pixels
-                      $position = ($y * 100 / ($size - 1)).ToString('F4', [cultureinfo]::InvariantCulture)
-                      # Match only the unmodified v0.17 block during upgrades.
-                      $old = foreach ($p in $pixels) {
-                          '#{0:x2}{1:x2}{2:x2}{3:x2}' -f $p.R, $p.G, $p.B, $p.A
-                      }
-                      $original.Add("linear-gradient(to right,$($old -join ',')) 0 $position% / min(76px, 26vw) 1.32% no-repeat")
-                      # Retain a byte-for-byte reference so Setup can skip user-edited rules.
-                      $previous.Add("linear-gradient(to right,$($stops -join ',')) 0 $position% / min(76px, 26vw) 1.32% no-repeat")
-                      $offset = $position.TrimEnd('0').TrimEnd('.')
-                      $colors = ($stops -join ',') -creplace '#([a-f0-9])\1([a-f0-9])\2([a-f0-9])\3(?:([a-f0-9])\4)?(?=[ ,]|$)', '#$1$2$3$4'
-                      "linear-gradient(90deg,$colors) 0 $offset%"
-                  }
-              } finally {
-                  $icon.Dispose()
-              }
-          } finally {
-              $source.Dispose()
-          }
-          $file = Join-Path $PSScriptRoot 'userContent.css'
-          $template = [IO.File]::ReadAllText($file)
-          if (!$template.Contains('LOGO_ROWS')) { throw 'Missing tab logo placeholder.' }
-          $legacy = $template.Replace('LOGO_ROWS', ($original -join (',' + [Environment]::NewLine)))
-          [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'previous-tab.css'), $legacy)
-          $prior = $template.Replace('LOGO_ROWS', ($previous -join (',' + [Environment]::NewLine)))
-          [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'previous-v2-tab.css'), $prior)
-          # A single size and repeat value applies to every layer of this background.
-          $shared = ($rows -join ',') + ' !important;' + [Environment]::NewLine +
-              '    background-size: min(76px, 26vw) 1.32% !important;' + [Environment]::NewLine +
-              '    background-repeat: no-repeat'
-          [IO.File]::WriteAllText($file, $template.Replace('LOGO_ROWS', $shared))
-          '@ | Set-Content -Encoding utf8NoBOM build-tab-style.ps1
-          ./build-tab-style.ps1
-          python -m pip install --quiet pillow==11.3.0 selenium
-          if ($LASTEXITCODE) { throw 'Dependency failure' }
-          @'
-          import os, io, time
+          import ctypes, os, subprocess, time, statistics, threading, re, json, socket
           from pathlib import Path
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          from PIL import ImageGrab
+          import psutil
           from selenium import webdriver
           from selenium.webdriver.firefox.service import Service
           from selenium.webdriver.support.ui import WebDriverWait
-          from PIL import Image, ImageChops
-          root = Path(os.environ['LOCALAPPDATA'])
-          profile = root/'FireRust/profile'
-          css = profile/'chrome/userContent.css'
-          original = css.read_bytes()
-          prev = Path('previous-v2-tab.css').read_bytes().strip()
-          opt = Path('userContent.css').read_bytes().strip()
-          template = Path('template.css').read_bytes().strip()
-          assert original.count(prev) == 1, (len(original),len(prev),original[:180],prev[:180])
-          assert opt.count(b'linear-gradient(') == 76 and len(opt)<0.92*len(prev)
-          print('BYTES',len(prev),len(opt),round(100*(len(prev)-len(opt))/len(prev),2),flush=True)
-          branding = template.replace(b'LOGO_ROWS',b'url("chrome://branding/content/icon128.png") 0 center / min(76px, 26vw) auto no-repeat')
-          def capture(sheet,mode):
-              css.write_bytes(original.replace(prev,sheet))
-              options=webdriver.FirefoxOptions()
-              options.binary_location = str(root/'Programs/FireRust/runtime/firefox.exe')
-              options.add_argument('-headless')
-              options.add_argument('-profile')
-              options.add_argument(str(profile))
-              options.set_preference('layout.css.prefers-color-scheme.content-override',mode)
-              shots = {}
-              with webdriver.Firefox(options=options, service=Service(service_args=['--allow-system-access'])) as driver:
-                  before=set(driver.window_handles)
-                  with driver.context("chrome"):
-                      driver.execute_script("window.gBrowser.selectedTab=window.gBrowser.addTrustedTab('about:newtab');")
-                  handles=WebDriverWait(driver,10).until(lambda x: set(x.window_handles)-before)
-                  driver.switch_to.window(handles.pop())
-                  WebDriverWait(driver,10).until(lambda d: d.current_url=='about:newtab' and d.execute_script("return getComputedStyle(document.documentElement,'::before').content")=='"Firefox"')
-                  assert driver.execute_script('return document.scripts.length')==0
-                  for width,height in [(900,800),(640,510),(460,430)]:
-                      driver.set_window_size(width,height)
-                      time.sleep(.35)
-                      driver.execute_async_script("const done=arguments[0];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))")
-                      img=Image.open(io.BytesIO(driver.get_screenshot_as_png())).convert('RGB')
-                      shots[img.size]=img
-                  assert len(shots)==3
-              return shots
-          def colors(im):
-              return sum(r>210 and g<165 and b<100 for r,g,b in im.getdata())
-          try:
-              for mode in (1,0):
-                  a,b=(prev,opt) if mode else (opt,prev)
-                  first=capture(a,mode)
-                  second=capture(b,mode)
-                  assert first.keys()==second.keys()
-                  for size,im in first.items():
-                      diff=ImageChops.difference(im,second[size])
-                      print('PIXELS',mode,size,colors(im),im.getpixel((0,0)),diff.getbbox(),flush=True)
-                      assert colors(im)>125 and diff.getbbox() is None
-                  if mode==1:
-                      light=first[next(iter(first))].getpixel((0,0))
-                  else:
-                      assert light!=first[next(iter(first))].getpixel((0,0))
-              branded=capture(branding,1)
-              print('BRANDING probe bytes and logo pixel counts',len(branding),[colors(img) for img in branded.values()],flush=True)
-          finally:
-              css.write_bytes(original)
-          assert css.read_bytes()==original
-          print('PASS six identical visual comparisons and original profile CSS restored')
-          '@ | Set-Content -Encoding utf8NoBOM verify.py
-          python -u verify.py
-          if ($LASTEXITCODE) { throw 'Style verification failed' }
+          user=ctypes.windll.user32
+          user.SetProcessDPIAware()
+          local=Path(os.environ['LOCALAPPDATA'])
+          root=local/'Programs/FireRust'
+          prefs=local/'FireRust/profile/prefs.js'
+          exe=root/'FireRust.exe'
+          original=re.findall(r'^user_pref\("browser\.startup\.homepage", "(.*)"\);',prefs.read_text(encoding='utf-8'),re.M)
+          assert len(original)==1 and original[0].endswith('/home/home.html'),original
+          builds={'A':original[0],'B':'about:newtab'}
+          sentinel=b'user_pref("firerust.test.multitab", 731);'
+          with prefs.open('ab') as out: out.write(b'\n'+sentinel+b'\n')
+          # Enable only local test automation in the disposable CI profile.
+          with socket.socket() as sock:
+              sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
+          override=prefs.with_name('user.js')
+          assert not override.exists()
+          def set_home(arm):
+              override.write_text('user_pref("marionette.port", '+str(port)+');\n'+
+                                  'user_pref("browser.startup.homepage", '+json.dumps(builds[arm])+');\n',encoding='ascii')
+          test_env=os.environ.copy()
+          test_env['MOZ_MARIONETTE']='1'
+          class Page(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path=='/favicon.ico':
+                      self.send_error(404); return
+                  index=int(self.path.strip('/'))
+                  self.send_response(200)
+                  self.send_header('Content-Type','text/html; charset=utf-8')
+                  self.end_headers()
+                  self.wfile.write(f'''<!doctype html><title>loading {index}</title>
+          <style>html,body{{margin:0;background:rgb(12,34,56);color:white}} #check{{width:160px}}</style>
+          <p id=check>FireRust local page {index}</p><script>
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{{
+            if (document.getElementById('check').offsetWidth===160 &&
+              [1,2,3].reduce((a,b)=>a+b)===6) document.title='FR page {index} ready';
+          }}));
+          setInterval(()=>{{const end=performance.now()+8;
+            while(performance.now()<end) Math.sqrt(performance.now());}},500);
+          </script>'''.encode())
+              def log_message(self,*args): pass
+          def snapshot():
+              mem=0; cpu={}; count=0
+              for proc in psutil.process_iter(['exe','pid']):
+                  try:
+                      path=proc.info['exe']
+                      if not path or not Path(path).is_relative_to(root/'runtime'): continue
+                      mem+=proc.memory_info().private
+                      t=proc.cpu_times()
+                      cpu[(proc.pid,proc.create_time())]=t.user+t.system
+                      count+=1
+                  except (psutil.NoSuchProcess,psutil.AccessDenied): continue
+              return mem/1048576,cpu,count
+          def observe(seconds):
+              _,prev,_=snapshot(); used=0; memory=[]; count=[]
+              start=time.perf_counter()
+              for i in range(seconds):
+                  time.sleep(1)
+                  ram,cpu,n=snapshot()
+                  used+=sum(max(0,v-prev.get(k,0)) for k,v in cpu.items())
+                  prev=cpu;memory.append(ram);count.append(n)
+              return statistics.median(memory),100*used/(time.perf_counter()-start),statistics.median(count)
+          def focus(hwnd):
+              if user.GetForegroundWindow()!=hwnd:
+                  user.keybd_event(18,0,0,0);user.keybd_event(18,0,2,0)
+                  user.SetForegroundWindow(hwnd)
+              for _ in range(10):
+                  if user.GetForegroundWindow()==hwnd: return
+                  time.sleep(.03)
+              raise RuntimeError('Browser did not gain focus')
+          def center(hwnd):
+              rect=(ctypes.c_long*4)()
+              assert user.GetWindowRect(hwnd,rect)
+              x,y,w,h=rect
+              return ((x+w)//2,(y+h)//2)
+          def logo(hwnd):
+              cx,cy=center(hwnd)
+              pixels=ImageGrab.grab((cx-180,cy-120,cx+180,cy+180)).resize((90,75))
+              return sum(r>210 and g<165 and b<100 for r,g,b in pixels.getdata())>20
+          def start_browser():
+              start=time.perf_counter()
+              p=subprocess.Popen([exe],env=test_env); assert p.wait(10)==0
+              while time.perf_counter()-start<30:
+                  hwnd=user.FindWindowW("MozillaWindowClass",None)
+                  if hwnd and user.IsWindowVisible(hwnd):
+                      pid=ctypes.c_ulong();user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+                      try:
+                          if Path(psutil.Process(pid.value).exe())==root/'runtime/firefox.exe':
+                              focus(hwnd)
+                              response=ctypes.c_size_t()
+                              if logo(hwnd) and user.SendMessageTimeoutW(hwnd,0,0,0,2,250,ctypes.byref(response)):
+                                  return hwnd,psutil.Process(pid.value),1000*(time.perf_counter()-start)
+                      except (psutil.NoSuchProcess,OSError): pass
+                  time.sleep(.01)
+              raise RuntimeError('No responsive Gecko logo')
+          with ThreadingHTTPServer(('127.0.0.1',0),Page) as server:
+              threading.Thread(target=server.serve_forever,daemon=True).start()
+              url='http://127.0.0.1:'+str(server.server_port)
+              results={k:[] for k in builds}
+              for i,arm in enumerate('AB'+'BAABABBA'):
+                  assert snapshot()[2]==0
+                  set_home(arm)
+                  hwnd,browser,paint=start_browser()
+                  opt=webdriver.FirefoxOptions()
+                  opt.binary_location=str(root/'runtime/firefox.exe')
+                  svc=Service(service_args=['--connect-existing','--marionette-host','127.0.0.1','--marionette-port',str(port)])
+                  with webdriver.Firefox(options=opt,service=svc) as d:
+                      assert d.capabilities['moz:processID']==browser.pid
+                      first=d.current_window_handle
+                      assert d.current_url==builds[arm],(arm,d.current_url)
+                      # about:newtab is privileged. Check the rendered window without injecting scripts.
+                      assert logo(hwnd)
+                      time.sleep(3);early=observe(7)
+                      # Separate early costs from 20–32 s settled idle.
+                      if i>=2:
+                          time.sleep(10)
+                          one=observe(12)
+                      else:
+                          one=early
+                      cumulative=sum(snapshot()[1].values())
+                      tabs=[]
+                      for index in range(1,9):
+                          d.switch_to.new_window('tab')
+                          tabs.append(d.current_window_handle)
+                          d.get(url+'/'+str(index))
+                          WebDriverWait(d,10).until(lambda x:x.title=='FR page '+str(index)+' ready')
+                      assert len(d.window_handles)==9
+                      d.switch_to.window(first)
+                      time.sleep(5)
+                      assert logo(hwnd),'Missing homepage logo'
+                      eight=observe(8)
+                      returns=[]
+                      for slot,tab in enumerate(tabs*3):
+                          index=slot%8+1
+                          start=time.perf_counter()
+                          d.switch_to.window(tab)
+                          result=d.execute_async_script("""
+                              const done=arguments[0];
+                              requestAnimationFrame(()=>requestAnimationFrame(()=>done(
+                                  [document.title,document.visibilityState,getComputedStyle(document.body).backgroundColor])));
+                          """)
+                          assert result==['FR page '+str(index)+' ready','visible','rgb(12, 34, 56)'],result
+                          returns.append(1000*(time.perf_counter()-start))
+                      for tab in tabs:
+                          d.switch_to.window(tab); d.close()
+                      d.switch_to.window(first)
+                      assert d.window_handles==[first]
+                  if browser.is_running():
+                      user.PostMessageW(hwnd,0x10,0,0);browser.wait(20)
+                  for _ in range(40):
+                      if snapshot()[2]==0: break
+                      time.sleep(.25)
+                  assert snapshot()[2]==0 and sentinel in prefs.read_bytes()
+                  row={'paintMs':paint,'oneMiB':one[0],'oneCpu':one[1],'oneProcesses':one[2],
+                       'eightMiB':eight[0],'eightCpu':eight[1],'eightProcesses':eight[2],
+                       'returnMs':statistics.median(returns),'earlyCpu':early[1],
+                       'earlyMiB':early[0],'cpuSecondsBy32':cumulative}
+                  print('WARMUP' if i<2 else 'RESULT',arm,json.dumps(row),flush=True)
+                  if i>=2: results[arm].append(row)
+              for arm,rows in results.items():
+                  print('MEDIAN',arm,json.dumps({k:statistics.median(r[k] for r in rows) for k in rows[0]}),flush=True)
+              server.shutdown()
+          override.unlink()
+          print('PASS all 80 local page loads, unique tab title and CSS repaint, no runtime process leaks, retained profile',flush=True)
+          print('Home URLs',builds)
+          '@ | Set-Content -Encoding utf8NoBOM tabs.py
+          python -u tabs.py
+          if ($LASTEXITCODE) { throw 'Multi-tab comparison failed' }
           if ((Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime changed' }
