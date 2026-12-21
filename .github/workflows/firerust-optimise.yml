@@ -13,8 +13,6 @@ jobs:
   desktop:
     runs-on: windows-2025
     timeout-minutes: 8
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - shell: pwsh
         env:
@@ -55,7 +53,7 @@ jobs:
           (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
           rustc --test --edition=2021 -D warnings -o installed-profile-tests.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Profile test compilation failed' }
-          .\installed-profile-tests.exe --exact installed_homepage_migration_preserves_utf8_bom
+          .\installed-profile-tests.exe installed_
           if ($LASTEXITCODE) { throw 'Installed profile regression' }
           rustc --edition=2021 -D warnings -C opt-level=s -o FireRust.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Rust compilation failed' }
@@ -94,8 +92,6 @@ jobs:
           } finally { $config.Dispose() }
           $policy.policies.SearchEngines.Remove = @($providers | Where-Object { $_ -and $_ -ne 'Google' } | Sort-Object -Unique)
           $policy | ConvertTo-Json -Depth 10 | Set-Content policies.json -Encoding utf8NoBOM
-          # Test-only compression on the disposable copy when the run window is short.
-          (Get-Content firerust.iss -Raw).Replace('Compression=lzma2/ultra64','Compression=lzma2/fast') | Set-Content -Encoding utf8NoBOM firerust.iss
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp firerust.iss
           if ($LASTEXITCODE) { throw 'Inno Setup failed' }
       - name: Hash Windows installer
@@ -116,6 +112,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Fetch exact run artifact with bounded retries
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           foreach ($attempt in 1..5) {
@@ -136,10 +134,20 @@ jobs:
             if ((Get-Content output/SHA256SUMS.txt) -cnotcontains $line) { throw "Download mismatch $file" }
             Write-Host "Verified $line"
           }
-      - name: Install, render a local page and uninstall
+      - name: Download and verify pinned upgrade controls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -D installed-control -p FireRust-Setup-x64.exe
+          if ((Get-FileHash installed-control\FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw '0.18.3 control mismatch' }
+          gh release download v0.18.4-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
+          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '165a023ee7457a4fa0dd640953ec39c7ae7beb1c71d2f045115dc8f84023afb5') { throw 'Baseline mismatch' }
+      - name: Check installed desktop startup, logo, menus and settings
         shell: pwsh
         run: |
           $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          if ($env:GH_TOKEN) { throw 'Unexpected GitHub credentials in installer environment' }
           $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
           $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode -or !(Test-Path $prefs)) { throw 'Installation failed' }
@@ -149,12 +157,20 @@ jobs:
             $fixture = Join-Path $env:LOCALAPPDATA 'FireRust\profile'
             New-Item -ItemType Directory -Path $fixture -Force | Out-Null
             $file = Join-Path $fixture 'prefs.js'
-            [IO.File]::WriteAllBytes($file,[byte[]](255,254,255))
-            $original = (Get-FileHash $file).Hash
-            $probe = Start-Process "$app\FireRust.exe" -ArgumentList '--initialize-homepage' -PassThru
-            if (!$probe.WaitForExit(10000)) { $probe.Kill(); throw 'Silent initialization blocked' }
-            if ($probe.ExitCode -ne 1 -or (Get-FileHash $file).Hash -ne $original) { throw 'Malformed profile was not preserved' }
-            Write-Host 'PASS silent failure preserved malformed profile'
+            $sample = 'user_pref("browser.startup.homepage", "about:robots");'
+            $cases = @{
+              malformed = [byte[]](255,254,255)
+              utf16 = [Text.Encoding]::Unicode.GetBytes($sample)
+              embeddedNul = [Text.Encoding]::UTF8.GetBytes($sample + [char]0 + 'suffix')
+            }
+            foreach ($kind in $cases.Keys) {
+              [IO.File]::WriteAllBytes($file,$cases[$kind])
+              $original = (Get-FileHash $file).Hash
+              $probe = Start-Process "$app\FireRust.exe" -ArgumentList '--initialize-homepage' -PassThru
+              if (!$probe.WaitForExit(10000)) { $probe.Kill(); throw 'Silent initialization blocked' }
+              if ($probe.ExitCode -ne 1 -or (Get-FileHash $file).Hash -ne $original) { throw "Rewrote $kind profile" }
+              Write-Host "PASS silent failure preserved $kind profile"
+            }
           } finally { $env:LOCALAPPDATA = $priorLocal }
           if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'FireRust.lnk'))) { throw 'Shortcut missing' }
           foreach ($file in 'onnxruntime.dll','mozinference.dll') {
@@ -373,10 +389,6 @@ jobs:
             } finally { $bitmap.Dispose() }
           }
           if (!(Test-Path "$env:LOCALAPPDATA\FireRust\profile\places.sqlite")) { throw "Installed profile missing" }
-          gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -D installed-control -p FireRust-Setup-x64.exe
-          if ((Get-FileHash installed-control\FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw '0.18.3 control mismatch' }
-          gh release download v0.18.4-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
-          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '165a023ee7457a4fa0dd640953ec39c7ae7beb1c71d2f045115dc8f84023afb5') { throw 'Baseline mismatch' }
           $runtimeHash = (Get-FileHash "$app\runtime\xul.dll").Hash
           $original = Get-Content $installedPrefs -Raw
           $stylePath = Join-Path (Split-Path $installedPrefs) 'chrome\userContent.css'
