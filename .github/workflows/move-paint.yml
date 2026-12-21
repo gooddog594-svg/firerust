@@ -1,4 +1,4 @@
-name: Measure CPU before and after desktop paint on independent installed profiles
+name: Measure Windows desktop CPU on verified installed profiles
 on:
   push:
     branches: [windows-preview]
@@ -10,189 +10,52 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 16
+    timeout-minutes: 9
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(16.25) -ge [DateTimeOffset]'2026-12-21T23:37:35Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(9.25) -ge [DateTimeOffset]'2026-12-21T23:37:35Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
-          gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
-          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw 'Runtime mismatch' }
+          $trial = 'home'
+          if ($trial -eq 'releases') {
+            gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
+            if ($LASTEXITCODE -or (Get-FileHash FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw 'Control mismatch' }
+          }
           gh release download v0.18.5-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe -D candidate
           if ($LASTEXITCODE -or (Get-FileHash candidate\FireRust-Setup-x64.exe).Hash -ne '49c78e449f0a53bccb45b3f3f8a3993c2a383f70a509cd1e3a0a8aaa7262f19f') { throw 'Candidate mismatch' }
-          $test = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/test-installed-start.py?ref=$env:GITHUB_SHA" --jq .content | Out-String
-          if ($LASTEXITCODE) { throw 'Test unavailable' }
-          [IO.File]::WriteAllBytes("$PWD\desktop.py", [Convert]::FromBase64String($test))
+          foreach ($script in 'start','idle') {
+            $test = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/test-installed-$script.py?ref=$env:GITHUB_SHA" --jq .content | Out-String
+            if ($LASTEXITCODE) { throw 'Test unavailable' }
+            $file = if ($script -eq 'start') { 'desktop.py' } else { 'idle.py' }
+            [IO.File]::WriteAllBytes("$PWD\$file", [Convert]::FromBase64String($test))
+          }
           Remove-Item Env:GH_TOKEN
           $app = "$env:LOCALAPPDATA\Programs\FireRust"
           $profile = "$env:LOCALAPPDATA\FireRust\profile"
           if (Test-Path $profile) { throw 'Expected clean runner' }
           $files = 'runtime\xul.dll','runtime\firefox.exe','runtime\distribution\policies.json','runtime\browser\omni.ja'
-          foreach ($arm in 'A','B') {
+          $arms = if ($trial -eq 'home') { 'B' } else { 'A','B' }
+          $original = $null
+          foreach ($arm in $arms) {
             $setup = if ($arm -eq 'A') { '.\FireRust-Setup-x64.exe' } else { '.\candidate\FireRust-Setup-x64.exe' }
             $proc = Start-Process $setup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
             if ($proc.ExitCode) { throw 'Install failed' }
             $hashes = ($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ','
-            if ($arm -eq 'A') { $original = $hashes } elseif ($hashes -ne $original) { throw 'Different runtime or policies' }
-            Copy-Item "$app\FireRust.exe" "$arm.exe"
-            Move-Item -LiteralPath $profile -Destination "$profile-$arm"
+            if (!$original) { $original = $hashes } elseif ($hashes -ne $original) { throw 'Different runtime or policies' }
+            if ($trial -eq 'releases') {
+              Copy-Item "$app\FireRust.exe" "$arm.exe"
+              Move-Item -LiteralPath $profile -Destination "$profile-$arm"
+            }
           }
-          Write-Host "Matched both signed runtime payloads and policies $original"
+          Write-Host "Installed runtime and policies $original"
           $env:FIRERUST_BENCH_HASHES = $original
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0
           if ($LASTEXITCODE) { throw 'Dependency failure' }
-          @'
-          import collections
-          import hashlib
-          import os
-          import json
-          import shutil
-          import statistics
-          import time
-          import psutil
-          from desktop import app, runtime, profile, prefs, snapshot, launch, logo, close, focus
-
-          def role(proc, parent):
-              if proc.pid == parent:
-                  return 'parent'
-              if proc.name().lower() != 'firefox.exe':
-                  return 'helpers'
-              try:
-                  args = set(proc.cmdline())
-              except psutil.AccessDenied:
-                  return 'other'
-              for key in ('gpu', 'socket', 'rdd', 'utility', 'tab'):
-                  if key in args:
-                      return key
-              return 'other'
-
-          def sample(browser, paint):
-              previous = {}
-              roles = {}
-              buckets = collections.defaultdict(collections.Counter)
-              ram = []
-              count = []
-              # Include CPU already observed in children even after they exit.
-              totals, stamps = {}, {}
-              observed = 0.0
-              lead = paint / 1000
-              times = {0, 3, 10, 20, 30, 40, 50, 60, 70, 80, 90}
-              if lead < 3:
-                  times.update((3 - lead, 10 - lead))
-              clock = time.perf_counter()
-              for t in sorted(times):
-                  time.sleep(max(0, clock + t - time.perf_counter()))
-                  mib, cpu = snapshot()
-                  assert browser.is_running() and cpu
-                  stamps[t] = time.perf_counter()
-                  phase = 'startup' if t <= 3 else 'early' if t <= 10 else 'middle' if t <= 30 else 'settled'
-                  for key, value in cpu.items():
-                      if key not in roles:
-                          try:
-                              roles[key] = role(psutil.Process(key[0]), browser.pid)
-                          except psutil.NoSuchProcess:
-                              roles[key] = 'other'
-                      delta = max(0, value - previous.get(key, 0))
-                      buckets[phase][roles[key]] += delta
-                      observed += delta
-                  if t >= 30:
-                      ram.append(mib)
-                      count.append(len(cpu))
-                  totals[t] = observed
-                  previous = cpu
-              def percent(start, end):
-                  return 100 * (totals[end] - totals[start]) / (stamps[end] - stamps[start])
-              print('CPU_BY_ROLE',json.dumps(buckets),flush=True)
-              metrics = {'paintMs':paint, 'privateMiB':statistics.median(ram),'processes':statistics.median(count),
-                      'cpuAt3':totals[3], 'cpuAt10':totals[10], 'cpuAt30':totals[30], 'cpuAt90':totals[90],
-                      'earlyPct':percent(3,10), 'middlePct':percent(10,30),
-                      'settledPct':percent(30,90), 'settledParentSec':buckets['settled']['parent'],
-                      'settledGpuSec':buckets['settled']['gpu']}
-              if lead < 3:
-                  metrics['launchAlignedCpuPercent'] = percent(3 - lead, 10 - lead)
-              return metrics
-
-          files = ['xul.dll', 'firefox.exe', 'distribution/policies.json', 'browser/omni.ja']
-
-          def sha256(path):
-              h = hashlib.sha256()
-              with path.open('rb') as f:
-                  for block in iter(lambda: f.read(1024 * 1024), b''):
-                      h.update(block)
-              return h.hexdigest()
-
-          def verify_runtime(expected, where):
-              for name, digest in expected.items():
-                  actual = sha256(runtime / name)
-                  if actual != digest:
-                      raise RuntimeError(f"{where}: {name} changed from {digest} to {actual}")
-
-          def with_fixed_runtime(benchmark):
-              expected = dict(zip(files, os.environ["FIRERUST_BENCH_HASHES"].lower().split(","), strict=True))
-              verify_runtime(expected, 'installed files')
-              # The shipped policy stays intact in both installers. Restrict this
-              # override to the disposable CI directory for the duration of A/B.
-              name = 'distribution/policies.json'
-              policy = runtime / name
-              original = policy.read_bytes()
-              data = json.loads(original)
-              data['policies']['DisableAppUpdate'] = True
-              freeze = json.dumps(data, ensure_ascii=False).encode('utf-8')
-              pinned = {**expected, name: hashlib.sha256(freeze).hexdigest()}
-              try:
-                  policy.write_bytes(freeze)
-                  verify_runtime(pinned, 'benchmark start')
-                  benchmark(pinned)
-                  verify_runtime(pinned, 'benchmark end')
-              finally:
-                  policy.write_bytes(original)
-              verify_runtime(expected, 'restored installation')
-
-          def run_desktop(expected):
-              arms = {'A':(app/'home/home.html').as_uri(),'B':'about:newtab'}
-              results = {key:[] for key in arms}
-              for i, arm in enumerate('BA' + 'ABBABAAB'):
-                  assert not snapshot()[1] and not profile.exists()
-                  home = arms[arm]
-                  saved = profile.with_name('profile-'+arm)
-                  saved.rename(profile)
-                  marker = f'user_pref("firerust.test.owner", "{arm}");'.encode()
-                  if i < 2:
-                      assert ('user_pref("browser.startup.homepage", "' + home + '");').encode() in prefs.read_bytes()
-                      assert not (profile/'user.js').exists()
-                      # Installer defaults remain untouched. Exclude onboarding only in these CI profiles.
-                      (profile/'user.js').write_text('user_pref("browser.preonboarding.enabled", false);\n',encoding='ascii')
-                      with prefs.open('ab') as out:
-                          out.write(b'\n'+marker+b'\n')
-                  assert marker in prefs.read_bytes()
-                  shutil.copyfile(arm+'.exe', app/'FireRust.exe')
-                  hwnd, browser, paint = launch()
-                  try:
-                      if i < 2:
-                          time.sleep(15)
-                      else:
-                          row = sample(browser,paint)
-                          results[arm].append(row)
-                          print('RESULT',arm,json.dumps(row),flush=True)
-                      focus(hwnd)
-                      assert logo(hwnd), (arm,i)
-                  finally:
-                      close(hwnd,browser)
-                  assert marker in prefs.read_bytes() and not snapshot()[1]
-                  profile.rename(saved)
-                  verify_runtime(expected, f"launch {i + 1} ({arm})")
-              for arm, rows in results.items():
-                  assert len(rows)==4
-                  common = set.intersection(*(set(row) for row in rows))
-                  print('MEDIAN',arm,json.dumps({k:statistics.median(row[k] for row in rows) for k in sorted(common)}))
-          with_fixed_runtime(run_desktop)
-          print('PASS 8 measured 90 s desktop runs on independent reused profiles')
-          '@ | Set-Content -Encoding utf8NoBOM idle.py
-          python -u idle.py
+          python -u idle.py $trial
           if ($LASTEXITCODE) { throw 'Idle verification failed' }
           if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
