@@ -151,9 +151,8 @@ jobs:
                       assert d.capabilities['moz:processID']==browser.pid
                       first=d.current_window_handle
                       assert d.current_url==builds[arm],(arm,d.current_url)
-                      assert d.execute_script("return document.scripts.length")==0
-                      if arm=='B':
-                          assert d.execute_script("return getComputedStyle(document.documentElement,'::before').content")=='"Firefox"'
+                      # about:newtab is privileged. Check the rendered window without injecting scripts.
+                      assert logo(hwnd) and d.current_url==builds[arm]
                       time.sleep(3);one=observe(7)
                       tabs=[]
                       for index in range(1,9):
