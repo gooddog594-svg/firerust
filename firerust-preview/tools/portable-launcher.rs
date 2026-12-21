@@ -26,7 +26,14 @@ fn homepage_url(folder: &std::path::Path) -> String {
 }
 
 fn initialize_homepage(folder: &std::path::Path, profile: &std::path::Path) -> io::Result<()> {
-    let url = homepage_url(folder);
+    seed_homepage(folder, profile, &homepage_url(folder))
+}
+
+// The installer only initialises fresh profiles. Use the same script-free
+// Gecko surface as Ctrl+T, without keeping a separate file process alive.
+const INSTALLED_HOME: &str = "about:newtab";
+
+fn seed_homepage(folder: &std::path::Path, profile: &std::path::Path, url: &str) -> io::Result<()> {
     let path = profile.join("prefs.js");
     // Leave room for defaults and the escaped homepage before reading the file.
     let mut changed = false;
@@ -214,7 +221,7 @@ fn launch(arguments: &[OsString]) -> io::Result<i32> {
         }
     }
     if installed && arguments.len() == 1 && arguments[0] == "--initialize-homepage" {
-        return initialize_homepage(folder, &profile).map(|()| 0);
+        return seed_homepage(folder, &profile, INSTALLED_HOME).map(|()| 0);
     }
     let desktop = (installed || portable) && arguments.is_empty();
     // The installed desktop shortcut returns immediately. Let Mozilla's
@@ -343,9 +350,14 @@ fn location_boundaries() {
 fn installed_homepage_migration_preserves_utf8_bom() {
     let folder = env::temp_dir().join(format!("firerust-installed-bom-{}", process::id()));
     fs::create_dir(&folder).unwrap();
-    let profile = folder.join("profile");
+    let profile = folder.join("installed-profile");
     fs::create_dir(&profile).unwrap();
     let prefs = profile.join("prefs.js");
+    assert_eq!(
+        seed_homepage(&folder, &profile, INSTALLED_HOME).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    assert!(!prefs.exists());
     let required = concat!(
         "\r\nuser_pref(\"browser.tabs.min_inactive_duration_before_unload\", 60000);\r\n",
         "user_pref(\"image.mem.surfacecache.min_expiration_ms\", 10000);\r\n",
@@ -355,12 +367,14 @@ fn installed_homepage_migration_preserves_utf8_bom() {
     );
     let custom = format!("\u{feff}user_pref(\"browser.startup.homepage\", \"about:robots\");{required}");
     fs::write(&prefs, &custom).unwrap();
-    initialize_homepage(&folder, &profile).unwrap();
+    seed_homepage(&folder, &profile, INSTALLED_HOME).unwrap();
     assert_eq!(fs::read_to_string(&prefs).unwrap(), custom);
     let blank = format!("\u{feff}user_pref(\"browser.startup.homepage\", \"about:blank\");{required}");
     fs::write(&prefs, &blank).unwrap();
-    initialize_homepage(&folder, &profile).unwrap();
-    let expected = format!("\u{feff}user_pref(\"browser.startup.homepage\", \"{}\");{required}", homepage_url(&folder));
+    seed_homepage(&folder, &profile, INSTALLED_HOME).unwrap();
+    let expected = format!("\u{feff}user_pref(\"browser.startup.homepage\", \"about:newtab\");{required}");
+    assert_eq!(fs::read_to_string(&prefs).unwrap(), expected);
+    seed_homepage(&folder, &profile, INSTALLED_HOME).unwrap();
     assert_eq!(fs::read_to_string(&prefs).unwrap(), expected);
     fs::remove_dir_all(folder).unwrap();
 }
