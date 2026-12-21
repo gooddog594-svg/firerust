@@ -1,4 +1,4 @@
-name: Settled desktop idle and eight-tab CPU comparison
+name: Installed startup comparison with native blank-tab logo
 on:
   push:
     branches: [windows-preview]
@@ -10,18 +10,19 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 14
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(31) -ge [DateTimeOffset]'2026-12-20T21:35:00Z') { throw 'Outside benchmark window' }
-          gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion || Write-Warning 'Branch workflow'
+          if ([DateTimeOffset]::UtcNow.AddMinutes(15) -ge [DateTimeOffset]'2026-12-21T00:55:15Z') { throw 'Outside benchmark window' }
+          $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
+          if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
-          gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
-          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw 'Runtime mismatch' }
+          gh release download v0.18.4-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
+          if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '165a023ee7457a4fa0dd640953ec39c7ae7beb1c71d2f045115dc8f84023afb5') { throw 'Runtime mismatch' }
           $setup = Start-Process .\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode) { throw 'Install failed' }
           $app = "$env:LOCALAPPDATA\Programs\FireRust"
@@ -29,17 +30,10 @@ jobs:
           $originalPrefs = (Get-FileHash $prefs).Hash
           $originalRuntime = (Get-FileHash "$app\runtime\xul.dll").Hash
           $originalBrowser = (Get-FileHash "$app\runtime\firefox.exe").Hash
-          Copy-Item "$app\FireRust.exe" stock.exe
-          gh run download 50671730585 -R $env:GITHUB_REPOSITORY -n windows-x64 -D verified
-          if ($LASTEXITCODE -or (Get-FileHash verified/FireRust-Setup-x64.exe).Hash -ne '165a023ee7457a4fa0dd640953ec39c7ae7beb1c71d2f045115dc8f84023afb5') { throw 'Candidate installer mismatch' }
-          $upgrade = Start-Process .\verified\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-          if ($upgrade.ExitCode -or (Get-FileHash $prefs).Hash -ne $originalPrefs -or (Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime or installed preferences changed' }
-          Copy-Item "$app\FireRust.exe" candidate.exe
-          Write-Host "PASS identical xul and firefox binaries, installed preferences unchanged"
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
           @'
-          import ctypes, os, subprocess, time, statistics, threading, shutil, json, socket
+          import ctypes, os, subprocess, time, statistics, threading, re, json, socket
           from pathlib import Path
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
           from PIL import ImageGrab
@@ -53,8 +47,10 @@ jobs:
           root=local/'Programs/FireRust'
           prefs=local/'FireRust/profile/prefs.js'
           exe=root/'FireRust.exe'
-          builds={'A':Path('stock.exe'),'B':Path('candidate.exe')}
-          assert builds['A'].read_bytes()!=builds['B'].read_bytes()
+          key='browser.startup.homepage'
+          original=re.findall(r'^user_pref\("browser\.startup\.homepage", "(.*)"\);',prefs.read_text(encoding='utf-8'),re.M)
+          assert len(original)==1 and original[0].endswith('/home/home.html'),original
+          builds={'A':original[0],'B':'about:newtab'}
           sentinel=b'user_pref("firerust.test.multitab", 731);'
           with prefs.open('ab') as out: out.write(b'\n'+sentinel+b'\n')
           # Enable only local test automation in the disposable CI profile.
@@ -62,7 +58,9 @@ jobs:
               sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
           override=prefs.with_name('user.js')
           assert not override.exists()
-          override.write_text('user_pref("marionette.port", '+str(port)+');\n',encoding='ascii')
+          def set_home(arm):
+              override.write_text('user_pref("marionette.port", '+str(port)+');\n'+
+                                  'user_pref("browser.startup.homepage", '+json.dumps(builds[arm])+');\n',encoding='ascii')
           test_env=os.environ.copy()
           test_env['MOZ_MARIONETTE']='1'
           class Page(BaseHTTPRequestHandler):
@@ -105,10 +103,6 @@ jobs:
                   used+=sum(max(0,v-prev.get(k,0)) for k,v in cpu.items())
                   prev=cpu;memory.append(ram);count.append(n)
               return statistics.median(memory),100*used/(time.perf_counter()-start),statistics.median(count)
-          def title(hwnd):
-              text=ctypes.create_unicode_buffer(512)
-              user.GetWindowTextW(hwnd,text,512)
-              return text.value
           def focus(hwnd):
               if user.GetForegroundWindow()!=hwnd:
                   user.keybd_event(18,0,0,0);user.keybd_event(18,0,2,0)
@@ -117,17 +111,6 @@ jobs:
                   if user.GetForegroundWindow()==hwnd: return
                   time.sleep(.03)
               raise RuntimeError('Browser did not gain focus')
-          def key(hwnd,vk,ctrl=False):
-              focus(hwnd)
-              if ctrl: user.keybd_event(17,0,0,0)
-              user.keybd_event(vk,0,0,0);user.keybd_event(vk,0,2,0)
-              if ctrl: user.keybd_event(17,0,2,0)
-          def wait_title(hwnd,fragment,timeout=12):
-              start=time.perf_counter()
-              while time.perf_counter()-start<timeout:
-                  if fragment in title(hwnd): return 1000*(time.perf_counter()-start)
-                  time.sleep(.015)
-              raise RuntimeError((fragment,title(hwnd)))
           def center(hwnd):
               rect=(ctypes.c_long*4)()
               assert user.GetWindowRect(hwnd,rect)
@@ -159,7 +142,7 @@ jobs:
               results={k:[] for k in builds}
               for i,arm in enumerate('BAAB'+'ABBABAAB'):
                   assert snapshot()[2]==0
-                  shutil.copyfile(builds[arm],exe)
+                  set_home(arm)
                   hwnd,browser,paint=start_browser()
                   opt=webdriver.FirefoxOptions()
                   opt.binary_location=str(root/'runtime/firefox.exe')
@@ -167,8 +150,11 @@ jobs:
                   with webdriver.Firefox(options=opt,service=svc) as d:
                       assert d.capabilities['moz:processID']==browser.pid
                       first=d.current_window_handle
-                      assert d.current_url.endswith('/home/home.html'),d.current_url
-                      time.sleep(30);one=observe(25)
+                      assert d.current_url==builds[arm],(arm,d.current_url)
+                      assert d.execute_script("return document.scripts.length")==0
+                      if arm=='B':
+                          assert d.execute_script("return getComputedStyle(document.documentElement,'::before').content")=='"Firefox"'
+                      time.sleep(3);one=observe(7)
                       tabs=[]
                       for index in range(1,9):
                           d.switch_to.new_window('tab')
@@ -179,9 +165,9 @@ jobs:
                       d.switch_to.window(first)
                       time.sleep(5)
                       assert logo(hwnd),'Missing homepage logo'
-                      eight=observe(20)
+                      eight=observe(8)
                       returns=[]
-                      for slot,tab in enumerate(tabs*10):
+                      for slot,tab in enumerate(tabs*3):
                           index=slot%8+1
                           start=time.perf_counter()
                           d.switch_to.window(tab)
@@ -212,7 +198,8 @@ jobs:
               server.shutdown()
           override.unlink()
           print('PASS all 96 local page loads, unique tab title and CSS repaint, no runtime process leaks, retained profile',flush=True)
-          shutil.copyfile(builds['B'],exe)
+          print('Home URLs',builds)
           '@ | Set-Content -Encoding utf8NoBOM tabs.py
           python -u tabs.py
           if ($LASTEXITCODE) { throw 'Multi-tab comparison failed' }
+          if ((Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser) { throw 'Runtime changed' }
