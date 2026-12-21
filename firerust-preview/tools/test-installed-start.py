@@ -46,28 +46,45 @@ def snapshot():
     return private / 1048576, cpu
 
 
-def sample():
-    # Use the same 3–10 s window as the interactive experiment.
-    time.sleep(3)
-    _, previous = snapshot()
-    used = 0
+def sample(paint_ms):
+    # A faster logo shifts the original 3–10 s sample earlier. Also take
+    # readings aligned to the launcher, so we can tell those windows apart.
+    origin = time.perf_counter()
+    offsets = set(range(3, 11))
+    lead = paint_ms / 1000
+    if lead < 3:
+        offsets.update((3 - lead, 10 - lead))
+    points = {}
     memory, counts = [], []
-    start = time.perf_counter()
-    for _ in range(7):
-        time.sleep(1)
+    previous = None
+    used = 0
+    for offset in sorted(offsets):
+        time.sleep(max(0, origin + offset - time.perf_counter()))
         mib, cpu = snapshot()
         if not cpu:
             raise RuntimeError("Gecko exited while sampling")
-        used += sum(max(0, value - previous.get(key, 0)) for key, value in cpu.items())
+        if previous is not None:
+            used += sum(max(0, value - previous.get(key, 0)) for key, value in cpu.items())
+        points[offset] = (time.perf_counter(), used)
         previous = cpu
-        memory.append(mib)
-        counts.append(len(cpu))
-    return {
+        if offset in range(4, 11):
+            memory.append(mib)
+            counts.append(len(cpu))
+
+    def percent(start, end):
+        t0, cpu0 = points[start]
+        t1, cpu1 = points[end]
+        return 100 * (cpu1 - cpu0) / (t1 - t0)
+
+    result = {
         "privateMiB": statistics.median(memory),
-        "cpuPercent": 100 * used / (time.perf_counter() - start),
+        "cpuPercent": percent(3, 10),
         "processes": statistics.median(counts),
         "liveCpuSeconds": sum(previous.values()),
     }
+    if lead < 3:
+        result["launchAlignedCpuPercent"] = percent(3 - lead, 10 - lead)
+    return result
 
 
 def focus(hwnd):
@@ -165,7 +182,7 @@ def main():
             hwnd, browser, paint = launch()
             try:
                 if i >= 2:
-                    row = {"paintMs": paint, **sample()}
+                    row = {"paintMs": paint, **sample(paint)}
                     if i >= 4:
                         results[arm].append(row)
                     print("DESKTOP" if i >= 4 else "WARMUP", arm, json.dumps(row), flush=True)
@@ -178,7 +195,8 @@ def main():
             assert marker in prefs.read_bytes()
         for arm, rows in results.items():
             assert len(rows) == 4
-            med = {k: statistics.median(row[k] for row in rows) for k in rows[0]}
+            common = set.intersection(*(set(row) for row in rows))
+            med = {k: statistics.median(row[k] for row in rows) for k in sorted(common)}
             print("DESKTOP_MEDIAN", arm, json.dumps(med), flush=True)
     finally:
         override.unlink(missing_ok=True)
