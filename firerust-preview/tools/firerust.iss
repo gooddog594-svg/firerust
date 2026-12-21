@@ -26,7 +26,11 @@ Source: "userChrome.css"; DestDir: "{localappdata}\FireRust\profile\chrome"; Fla
 Source: "FireRust.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "core\*"; DestDir: "{app}\runtime"; Excludes: "onnxruntime.dll,mozinference.dll"; Flags: recursesubdirs ignoreversion createallsubdirs
 Source: "browser-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion
+#ifdef PreparedProfile
+Source: "installed-prefs.js"; DestName: "prefs.js"; DestDir: "{localappdata}\FireRust\profile"; Flags: onlyifdoesntexist uninsneveruninstall
+#else
 Source: "prefs.js"; DestDir: "{localappdata}\FireRust\profile"; Flags: onlyifdoesntexist uninsneveruninstall
+#endif
 
 [InstallDelete]
 Type: files; Name: "{app}\runtime\onnxruntime.dll"
@@ -40,8 +44,10 @@ Name: "{userdesktop}\FireRust"; Filename: "{app}\FireRust.exe"; AppUserModelID: 
 Filename: "{app}\FireRust.exe"; Description: "Open FireRust"; Flags: postinstall nowait skipifsilent
 
 [Code]
+#ifndef PreparedProfile
 var
   SeedProfile: Boolean;
+#endif
 
 function UpgradeTabRules(const Stylesheet, SourceName: String;
                          const Existing, Rules: AnsiString): Boolean;
@@ -68,10 +74,18 @@ procedure AppendStyles(Target, SourceName, Marker: String);
 var
   Stylesheet: String;
   Existing, Rules: AnsiString;
+  HasMarker: Boolean;
 begin
   Stylesheet := ExpandConstant('{localappdata}\FireRust\profile\chrome\') + Target;
   if FileExists(Stylesheet) and not LoadStringFromFile(Stylesheet, Existing) then
     RaiseException('Could not read the FireRust toolbar stylesheet.');
+  HasMarker := Pos(Marker, String(Existing)) > 0;
+  { Existing menu/settings blocks need no extraction. Only gradient versions
+    of the generated tab style can match the two historical upgrades. }
+  if HasMarker then begin
+    if SourceName <> 'userContent.css' then Exit;
+    if Pos('linear-gradient(to right,', String(Existing)) = 0 then Exit;
+  end;
   ExtractTemporaryFile(SourceName);
   if not LoadStringFromFile(ExpandConstant('{tmp}\') + SourceName, Rules) then
     RaiseException('Could not read the FireRust menu styles.');
@@ -80,23 +94,28 @@ begin
     if UpgradeTabRules(Stylesheet, 'previous-v2-tab.css', Existing, Rules) then Exit;
     if UpgradeTabRules(Stylesheet, 'previous-tab.css', Existing, Rules) then Exit;
   end;
-  if Pos(Marker, String(Existing)) = 0 then
+  if not HasMarker then
     if not SaveStringToFile(Stylesheet, #13#10 + Rules, True) then
       RaiseException('Could not update the FireRust menu styles.');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+#ifndef PreparedProfile
 var
   Status: Integer;
+#endif
 begin
+#ifndef PreparedProfile
+  { Compatibility with builds that supply only an uninitialised prefs.js. }
   if CurStep = ssInstall then
     SeedProfile := not FileExists(ExpandConstant('{localappdata}\FireRust\profile\prefs.js'));
-  if CurStep <> ssPostInstall then Exit;
-  if SeedProfile then begin
+  if (CurStep = ssPostInstall) and SeedProfile then begin
     if not Exec(ExpandConstant('{app}\FireRust.exe'), '--initialize-homepage', '',
                 SW_HIDE, ewWaitUntilTerminated, Status) or (Status <> 0) then
       RaiseException('FireRust could not initialise the new profile.');
   end;
+#endif
+  if CurStep <> ssPostInstall then Exit;
   AppendStyles('userChrome.css', 'menu.css', 'FireRust minimal menus v2');
   AppendStyles('userContent.css', 'userContent.css', 'FireRust blank tab v2');
   AppendStyles('userContent.css', 'settings.css', 'FireRust settings v2');
