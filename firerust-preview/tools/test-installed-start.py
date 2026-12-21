@@ -92,35 +92,6 @@ def logo(hwnd):
     return sum(r > 210 and g < 165 and b < 100 for r, g, b in image.getdata()) > 20
 
 
-def verify_idle_logo(hwnd, arm, trial):
-    # The runner can steal focus during sampling. Never accept a hidden logo.
-    foreground = user.GetForegroundWindow() == hwnd
-    focus(hwnd)
-    for _ in range(15):
-        if logo(hwnd):
-            return
-        time.sleep(.1)
-    title = ctypes.create_unicode_buffer(256)
-    user.GetWindowTextW(hwnd, title, len(title))
-    print("LOGO_MISSING", trial, arm, "foreground", foreground, "title", title.value, flush=True)
-    # Capture just the centre of the disposable browser for failure diagnosis.
-    if user.GetForegroundWindow() == hwnd:
-        import base64
-        import io
-        rect = wintypes.RECT()
-        if user.GetWindowRect(hwnd, ctypes.byref(rect)):
-            x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
-            frame = ImageGrab.grab((max(rect.left, x-340), max(rect.top, y-245),
-                                    min(rect.right, x+340), min(rect.bottom, y+245)))
-            buf = io.BytesIO()
-            frame.thumbnail((510, 368))
-            frame.save(buf, format="JPEG", quality=80)
-            data = base64.b64encode(buf.getvalue()).decode()
-            for offset in range(0, len(data), 3000):
-                print("LOGO_FRAME", data[offset:offset+3000], flush=True)
-    raise AssertionError("Logo disappeared while the desktop browser was idle")
-
-
 def launch():
     env = os.environ.copy()
     env.pop("GH_TOKEN", None)
@@ -163,6 +134,11 @@ def main():
     override = profile / "user.js"
     styles = profile / "chrome/userContent.css"
     original = styles.read_bytes()
+    seed = prefs.read_bytes()
+    # Match testing/profiles/common/user.js on repeated CI launches only.
+    # Do not record acceptance or change the installer defaults.
+    skip_welcome = 'user_pref("browser.preonboarding.enabled", false);\n'
+    assert b'browser.preonboarding.enabled' not in seed and b'termsofuse.' not in seed
     new = Path("userContent.css").read_bytes()
     old = Path("previous-v2-tab.css").read_bytes()
     assert original.count(new) == 1 and not override.exists()
@@ -183,7 +159,7 @@ def main():
             assert not snapshot()[1]
             url, css = variants[arm]
             if i:
-                override.write_text(key + json.dumps(url) + ");\n", encoding="ascii")
+                override.write_text(skip_welcome + key + json.dumps(url) + ");\n", encoding="ascii")
                 styles.write_bytes(css)
             hwnd, browser, paint = launch()
             try:
@@ -193,7 +169,8 @@ def main():
                     print("DESKTOP", arm, json.dumps(row), flush=True)
                 else:
                     time.sleep(1)
-                verify_idle_logo(hwnd, arm, i)
+                focus(hwnd)
+                assert logo(hwnd), f"Lost the logo on launch {i + 1} ({arm})"
             finally:
                 close(hwnd, browser)
             assert marker in prefs.read_bytes()
@@ -204,6 +181,9 @@ def main():
     finally:
         override.unlink(missing_ok=True)
         styles.write_bytes(original)
+        if not snapshot()[1]:
+            prefs.write_bytes(seed)
+    assert prefs.read_bytes() == seed and not override.exists()
     print("PASS visible desktop logo, clean exit and profile reuse without WebDriver")
 
 
