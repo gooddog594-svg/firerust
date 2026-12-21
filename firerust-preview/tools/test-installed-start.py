@@ -155,7 +155,8 @@ def main():
     results = {arm: [] for arm in variants}
     try:
         # First launch uses the fresh installer settings, no user.js.
-        for i, arm in enumerate("BA" + "BAABABBA"):
+        # Warm both layouts for a full idle window before reversing the trial order.
+        for i, arm in enumerate("BA" + "AB" + "ABBABAAB"):
             assert not snapshot()[1]
             url, css = variants[arm]
             if i:
@@ -165,8 +166,9 @@ def main():
             try:
                 if i >= 2:
                     row = {"paintMs": paint, **sample()}
-                    results[arm].append(row)
-                    print("DESKTOP", arm, json.dumps(row), flush=True)
+                    if i >= 4:
+                        results[arm].append(row)
+                    print("DESKTOP" if i >= 4 else "WARMUP", arm, json.dumps(row), flush=True)
                 else:
                     time.sleep(1)
                 focus(hwnd)
