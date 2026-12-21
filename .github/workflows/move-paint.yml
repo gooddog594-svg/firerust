@@ -1,4 +1,4 @@
-name: Reverse native homepage order and measure settled CPU on installed Gecko
+name: Installed home, eight tabs and background timer latency
 on:
   push:
     branches: [windows-preview]
@@ -10,13 +10,13 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 11
+    timeout-minutes: 10
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(12) -ge [DateTimeOffset]'2026-12-21T00:55:15Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(10.25) -ge [DateTimeOffset]'2026-12-21T22:01:45Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -29,11 +29,71 @@ jobs:
           $prefs = "$env:LOCALAPPDATA\FireRust\profile\prefs.js"
           $originalRuntime = (Get-FileHash "$app\runtime\xul.dll").Hash
           $originalBrowser = (Get-FileHash "$app\runtime\firefox.exe").Hash
+          $style = "$env:LOCALAPPDATA\FireRust\profile\chrome\userContent.css"
+          $stockPrefs = (Get-FileHash $prefs).Hash
+          $stockPolicy = (Get-FileHash "$app\runtime\distribution\policies.json").Hash
+          Copy-Item "$app\FireRust.exe" A.exe
+          Copy-Item $style A.css
+          gh run download 50905683140 -R $env:GITHUB_REPOSITORY -n windows-x64 -D candidate
+          if ($LASTEXITCODE) { throw 'Installer artifact unavailable' }
+          if ((Get-FileHash candidate\FireRust-Setup-x64.exe).Hash -ne '8bbc5c44bbbbebbb744ad4a5b7cebb3a9b9008772a8f93bb92470155730ade7a') { throw 'Candidate mismatch' }
+          $upgrade = Start-Process .\candidate\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($upgrade.ExitCode -or (Get-FileHash $prefs).Hash -ne $stockPrefs) { throw 'Profile changed during upgrade' }
+          if ((Get-FileHash "$app\runtime\xul.dll").Hash -ne $originalRuntime -or (Get-FileHash "$app\runtime\firefox.exe").Hash -ne $originalBrowser -or
+              (Get-FileHash "$app\runtime\distribution\policies.json").Hash -ne $stockPolicy) { throw 'Runtime or policy mismatch' }
+          Copy-Item "$app\FireRust.exe" B.exe
+          Copy-Item $style B.css
+          if ((Get-Item B.css).Length -ge (Get-Item A.css).Length) { throw 'Missing style upgrade' }
+          Write-Host "Styles after install and upgrade $((Get-Item A.css).Length) -> $((Get-Item B.css).Length)"
+          # Test the installed profile reader on disposable files using the same runtime.
+          $rust = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/portable-launcher.rs?ref=$env:GITHUB_SHA" --jq .content | Out-String
+          if ($LASTEXITCODE) { throw 'Missing shared Rust source' }
+          [IO.File]::WriteAllBytes("$PWD\launcher.rs", [Convert]::FromBase64String($rust))
+          rustc --test --edition=2021 -D warnings -o installed-tests.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'Test compile failure' }
+          .\installed-tests.exe installed_
+          if ($LASTEXITCODE) { throw 'Installed profile tests failed' }
+          rustc --edition=2021 -D warnings -C opt-level=s -o protected.exe launcher.rs
+          if ($LASTEXITCODE) { throw 'Installed launcher compile failure' }
+          $realLocal = $env:LOCALAPPDATA
+          try {
+            $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'isolated profile test'
+            $fixture = "$env:LOCALAPPDATA\FireRust\profile"
+            New-Item -ItemType Directory -Force $fixture | Out-Null
+            $file = Join-Path $fixture 'prefs.js'
+            $line = 'user_pref("browser.startup.homepage", "about:robots");'
+            foreach ($version in 'setup','protected') {
+              if ($version -eq 'protected') { Copy-Item -Force .\protected.exe "$app\FireRust.exe" }
+              foreach ($kind in 'utf16','nul','valid') {
+                if ($kind -eq 'utf16') { $bytes = [Text.Encoding]::Unicode.GetBytes($line) }
+                elseif ($kind -eq 'nul') { $bytes = [Text.Encoding]::UTF8.GetBytes($line + [char]0 + 'suffix') }
+                else { $bytes = [Text.Encoding]::UTF8.GetBytes($line) }
+                [IO.File]::WriteAllBytes($file,$bytes)
+                $before = (Get-FileHash $file).Hash
+                $proc = Start-Process "$app\FireRust.exe" -ArgumentList '--initialize-homepage' -PassThru
+                if (!$proc.WaitForExit(10000)) { $proc.Kill(); throw 'Profile test blocked' }
+                $after = (Get-FileHash $file).Hash
+                $same = $before -eq $after
+                Write-Host "PROFILE $version $kind exit=$($proc.ExitCode) unchanged=$same"
+                if ($kind -eq 'valid') {
+                  if ($proc.ExitCode -or ![IO.File]::ReadAllText($file).Contains($line)) { throw 'Valid homepage lost' }
+                  if ($version -eq 'setup') { $expected = $after }
+                  elseif ($after -ne $expected) { throw 'Valid preference output changed' }
+                } elseif ($version -eq 'protected' -and ($proc.ExitCode -ne 1 -or !$same)) {
+                  throw 'Malformed file was rewritten'
+                }
+              }
+            }
+          } finally {
+            $env:LOCALAPPDATA = $realLocal
+            Copy-Item -Force B.exe "$app\FireRust.exe"
+          }
+          if ((Get-FileHash $prefs).Hash -ne $stockPrefs) { throw 'Unexpected change to installed profile' }
           Remove-Item Env:GH_TOKEN
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependencies unavailable' }
           @'
-          import ctypes, os, subprocess, time, statistics, threading, re, json, socket
+          import ctypes, os, shutil, subprocess, time, statistics, threading, re, json, socket
           from pathlib import Path
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
           from PIL import ImageGrab
@@ -49,7 +109,9 @@ jobs:
           exe=root/'FireRust.exe'
           original=re.findall(r'^user_pref\("browser\.startup\.homepage", "(.*)"\);',prefs.read_text(encoding='utf-8'),re.M)
           assert len(original)==1 and original[0].endswith('/home/home.html'),original
-          builds={'A':original[0],'B':'about:newtab'}
+          builds={'A':original[0],'B':'about:newtab','C':'about:newtab'}
+          styles=prefs.parent/'chrome/userContent.css'
+          css={k:Path(k+'.css').read_bytes() for k in ('A','B')}
           sentinel=b'user_pref("firerust.test.multitab", 731);'
           with prefs.open('ab') as out: out.write(b'\n'+sentinel+b'\n')
           # Enable only local test automation in the disposable CI profile.
@@ -58,7 +120,12 @@ jobs:
           override=prefs.with_name('user.js')
           assert not override.exists()
           def set_home(arm):
+              variant='A' if arm=='A' else 'B'
+              shutil.copyfile(variant+'.exe',exe)
+              styles.write_bytes(css[variant])
+              delay=3000 if arm=='C' else 5000
               override.write_text('user_pref("marionette.port", '+str(port)+');\n'+
+                                  'user_pref("dom.timeout.throttling_delay", '+str(delay)+');\n'+
                                   'user_pref("browser.startup.homepage", '+json.dumps(builds[arm])+');\n',encoding='ascii')
           test_env=os.environ.copy()
           test_env['MOZ_MARIONETTE']='1'
@@ -77,6 +144,12 @@ jobs:
             if (document.getElementById('check').offsetWidth===160 &&
               [1,2,3].reduce((a,b)=>a+b)===6) document.title='FR page {index} ready';
           }}));
+          // Model deferred work triggered after load while the page is hidden.
+          document.documentElement.dataset.delay = '-1';
+          setTimeout(()=>{{
+            const start=performance.now();
+            setTimeout(()=>{{document.documentElement.dataset.delay=String(performance.now()-start)}},125);
+          }},3500);
           setInterval(()=>{{const end=performance.now()+8;
             while(performance.now()<end) Math.sqrt(performance.now());}},500);
           </script>'''.encode())
@@ -139,7 +212,8 @@ jobs:
               threading.Thread(target=server.serve_forever,daemon=True).start()
               url='http://127.0.0.1:'+str(server.server_port)
               results={k:[] for k in builds}
-              for i,arm in enumerate('AB'+'BAABABBA'):
+              # One warmup per arm. Rotate every arm through all three positions.
+              for i,arm in enumerate('CBA'+'ABC'+'BCA'+'CAB'):
                   assert snapshot()[2]==0
                   set_home(arm)
                   hwnd,browser,paint=start_browser()
@@ -152,25 +226,23 @@ jobs:
                       assert d.current_url==builds[arm],(arm,d.current_url)
                       # about:newtab is privileged. Check the rendered window without injecting scripts.
                       assert logo(hwnd)
-                      time.sleep(3);early=observe(7)
-                      # Separate early costs from 20–32 s settled idle.
-                      if i>=2:
-                          time.sleep(10)
-                          one=observe(12)
-                      else:
-                          one=early
-                      cumulative=sum(snapshot()[1].values())
+                      time.sleep(3)
+                      one=observe(6)
+                      pre=snapshot()[1]
                       tabs=[]
                       for index in range(1,9):
                           d.switch_to.new_window('tab')
                           tabs.append(d.current_window_handle)
                           d.get(url+'/'+str(index))
-                          WebDriverWait(d,10).until(lambda x:x.title=='FR page '+str(index)+' ready')
+                          WebDriverWait(d,10,poll_frequency=.05).until(lambda x:x.title=='FR page '+str(index)+' ready')
                       assert len(d.window_handles)==9
                       d.switch_to.window(first)
-                      time.sleep(5)
+                      time.sleep(6)
+                      post=snapshot()[1]
+                      load_cpu=sum(max(0,v-pre.get(k,0)) for k,v in post.items())
                       assert logo(hwnd),'Missing homepage logo'
-                      eight=observe(8)
+                      eight=observe(9)
+                      delayed=[]
                       returns=[]
                       for slot,tab in enumerate(tabs*3):
                           index=slot%8+1
@@ -179,10 +251,12 @@ jobs:
                           result=d.execute_async_script("""
                               const done=arguments[0];
                               requestAnimationFrame(()=>requestAnimationFrame(()=>done(
-                                  [document.title,document.visibilityState,getComputedStyle(document.body).backgroundColor])));
+                                  [document.title,document.visibilityState,getComputedStyle(document.body).backgroundColor,Number(document.documentElement.dataset.delay)])));
                           """)
-                          assert result==['FR page '+str(index)+' ready','visible','rgb(12, 34, 56)'],result
+                          if slot<8: delayed.append(result[3])
+                          assert result[:3]==['FR page '+str(index)+' ready','visible','rgb(12, 34, 56)'],result
                           returns.append(1000*(time.perf_counter()-start))
+                      assert len(delayed)==8 and all(v==-1 or v>0 for v in delayed),delayed
                       for tab in tabs:
                           d.switch_to.window(tab); d.close()
                       d.switch_to.window(first)
@@ -195,15 +269,17 @@ jobs:
                   assert snapshot()[2]==0 and sentinel in prefs.read_bytes()
                   row={'paintMs':paint,'oneMiB':one[0],'oneCpu':one[1],'oneProcesses':one[2],
                        'eightMiB':eight[0],'eightCpu':eight[1],'eightProcesses':eight[2],
-                       'returnMs':statistics.median(returns),'earlyCpu':early[1],
-                       'earlyMiB':early[0],'cpuSecondsBy32':cumulative}
-                  print('WARMUP' if i<2 else 'RESULT',arm,json.dumps(row),flush=True)
-                  if i>=2: results[arm].append(row)
+                       'returnMs':statistics.median(returns),'tabCpuSeconds':load_cpu,
+                       'delayedTaskMs':statistics.median(delayed),'missed':delayed.count(-1)}
+                  print('WARMUP' if i<3 else 'RESULT',arm,json.dumps(row),flush=True)
+                  if i>=3: results[arm].append(row)
               for arm,rows in results.items():
                   print('MEDIAN',arm,json.dumps({k:statistics.median(r[k] for r in rows) for k in rows[0]}),flush=True)
               server.shutdown()
           override.unlink()
-          print('PASS all 80 local page loads, unique tab title and CSS repaint, no runtime process leaks, retained profile',flush=True)
+          shutil.copyfile('B.exe',exe)
+          styles.write_bytes(css['B'])
+          print('PASS all 96 local page loads, unique tab title and CSS repaint, no runtime process leaks, retained profile',flush=True)
           print('Home URLs',builds)
           '@ | Set-Content -Encoding utf8NoBOM tabs.py
           python -u tabs.py
