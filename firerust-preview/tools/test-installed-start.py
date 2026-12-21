@@ -1,14 +1,17 @@
 """Check logo paint on a disposable Windows runner, without WebDriver.
 
 Compare the previously shipped Home + stylesheet against the fresh install.
-Keep the runtime, launcher, installed profile and all other settings fixed.
+Keep the installed runtime, profile and other settings fixed. With
+--compare-installed, switch the installed launcher as well as Home and CSS.
 """
 import ctypes
 from ctypes import wintypes
 import json
 import os
 from pathlib import Path
+import shutil
 import statistics
+import sys
 import subprocess
 import time
 
@@ -165,6 +168,22 @@ def main():
                if key + json.dumps(url) + ");" in prefs.read_text(encoding="utf-8")]
     assert len(choices) == 1, choices
     variants = {"A": (home, original.replace(new, old)), "B": (choices[0], original)}
+    compare = sys.argv[1:] == ["--compare-installed"]
+    assert compare or len(sys.argv) == 1
+    target = app / "FireRust.exe"
+    if compare:
+        control = Path("installed-control")
+        launchers = {"A": control / "FireRust.exe", "B": Path("FireRust.exe")}
+        assert target.read_bytes() == launchers["B"].read_bytes()
+        previous = profile.with_name("profile-0183")
+        assert old in (previous / "chrome/userContent.css").read_bytes()
+        def other_settings(text):
+            return sorted(s.strip() for s in text.splitlines()
+                          if s.startswith("user_pref(") and not s.startswith(key))
+        old_seed = (previous / "prefs.js").read_text(encoding="utf-8-sig")
+        assert key + json.dumps(home) + ");" in old_seed
+        assert other_settings(old_seed) == other_settings(seed.decode("utf-8-sig"))
+        print("PASS installed 0.18.3 launcher, Home and styles with matched preferences")
     print("DESKTOP_CONFIG", home, choices[0], flush=True)
     marker = b'user_pref("firerust.test.retained", 731);'
     with prefs.open("ab") as fp:
@@ -179,6 +198,9 @@ def main():
             if i:
                 override.write_text(skip_welcome + key + json.dumps(url) + ");\n", encoding="ascii")
                 styles.write_bytes(css)
+            if compare:
+                # Use the same installed path for both launchers, outside the timer.
+                shutil.copyfile(launchers[arm], target)
             hwnd, browser, paint = launch()
             try:
                 if i >= 2:
@@ -203,6 +225,9 @@ def main():
         styles.write_bytes(original)
         if not snapshot()[1]:
             prefs.write_bytes(seed)
+            if compare:
+                shutil.copyfile(launchers["B"], target)
+                assert target.read_bytes() == launchers["B"].read_bytes()
     assert prefs.read_bytes() == seed and not override.exists()
     print("PASS visible desktop logo, clean exit and profile reuse without WebDriver")
 
