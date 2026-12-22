@@ -1,16 +1,20 @@
 # FireRust Preview for Windows x64
 
-[Download the online installer](https://raw.githubusercontent.com/gooddog594-svg/firerust/windows-preview/firerust-preview/FireRust-Setup-x64.exe)
+Download **FireRust-Setup-x64.exe** from the [releases page](https://github.com/gooddog594-svg/firerust/releases) and run it. The installer is unsigned, installs per-user to `%LOCALAPPDATA%\Programs\FireRust`, and adds Start menu and desktop shortcuts. It bundles Mozilla's stock Gecko runtime with a Rust launcher and FireRust profile defaults (`browser-defaults.js`); it is not built from this fork's Gecko source.
 
-Open the unsigned EXE and press Enter to install. Setup downloads the latest en-GB Firefox x64 runtime from Mozilla, checks its Authenticode signature and extracts it to a separate folder. Open FireRust Preview from Start. The browser uses Mozilla's stock binaries and Firefox interface with a Rust launcher and 23 initial profile settings. This preview has not been built from the fork's Gecko source. Live download and first launch are unverified.
+Fresh installations use the logo-only new tab for Home. Upgrades preserve your existing profile at `%LOCALAPPDATA%\FireRust\profile`, including homepage choices and custom styles. Uninstalling removes the program but leaves the profile in place; delete that folder yourself if you want the profile gone too, after backing up anything you need.
 
-Setup refuses to overwrite an existing installation. To remove it, close the browser, back up any needed data from %LOCALAPPDATA%\FireRust Preview\profile, then remove the FireRust Preview folder and its Start menu shortcut. Removing the folder deletes the profile.
+Performance work is evidence-led and logged in [optimisation.md](optimisation.md), including rejected experiments. Release notes state measured results and their limits; check the SHA-256 in the release notes against your download.
 
-SHA-256 for FireRust-Setup-x64.exe
+## Legacy online installer
+
+The `FireRust-Setup-x64.exe` committed in this folder is an older, separate online installer, not the release installer above. It downloads the latest en-GB Firefox x64 runtime from Mozilla, checks its Authenticode signature, installs to `%LOCALAPPDATA%\FireRust Preview`, and refuses to overwrite an existing installation. Removing that folder deletes its profile, so back up `%LOCALAPPDATA%\FireRust Preview\profile` first.
+
+SHA-256 for the committed legacy installer:
 
     FCA5388CCD230E8059913B978D2DA8D9974BDB46B6483184AA418FB6649397FA
 
-Build from this folder using Windows x64 Rust MSVC
+Build the launcher and legacy setup from this folder using Windows x64 Rust MSVC:
 
     rustc --edition=2021 -C opt-level=z -C strip=symbols -C panic=abort -C lto -o gecko-portable.exe tools/portable-launcher.rs
     rustc --edition=2021 -C opt-level=z -C strip=symbols -C panic=abort -C lto -o FireRust-Setup-x64.exe tools/setup.rs
