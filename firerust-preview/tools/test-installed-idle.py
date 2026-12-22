@@ -73,7 +73,11 @@ def sample(browser, paint, short=False):
     else:
         metrics.update(cpuAt30=totals[30], cpuAt90=totals[90], middlePct=percent(10,30),
                        settledPct=percent(30,90), settledParentSec=buckets['settled']['parent'],
-                       settledGpuSec=buckets['settled']['gpu'])
+                       settledGpuSec=buckets['settled']['gpu'],
+                       parentStartupSec=buckets['startup']['parent'],
+                       parentEarlySec=buckets['early']['parent'],
+                       parentMiddleSec=buckets['middle']['parent'],
+                       parentSettledSec=buckets['settled']['parent'])
     if lead < 3:
         metrics['launchAlignedCpuPercent'] = percent(3 - lead, 10 - lead)
     return metrics
@@ -114,7 +118,7 @@ def with_fixed_runtime(benchmark):
         policy.write_bytes(original)
     verify_runtime(expected, 'restored installation')
 
-def run_desktop(expected):
+def run_desktop(expected, warm_seconds=15):
     arms = {'A':(app/'home/home.html').as_uri(),'B':'about:newtab'}
     results = {key:[] for key in arms}
     for i, arm in enumerate('BA' + 'ABBABAAB'):
@@ -135,7 +139,7 @@ def run_desktop(expected):
         hwnd, browser, paint = launch()
         try:
             if i < 2:
-                time.sleep(15)
+                time.sleep(warm_seconds)
             else:
                 row = sample(browser,paint)
                 results[arm].append(row)
@@ -232,11 +236,14 @@ def run_home(expected):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('trial', choices=['home','releases'])
+    parser.add_argument('trial', choices=['home','releases','parent'])
     args = parser.parse_args()
     if args.trial == 'home':
         with_fixed_runtime(run_home)
         print('PASS 18 launches, three reused profiles and unchanged runtime')
+    elif args.trial == 'parent':
+        with_fixed_runtime(lambda expected: run_desktop(expected, warm_seconds=90))
+        print('PASS 8 measured 90 s desktop runs after 90 s profile warmups')
     else:
         with_fixed_runtime(run_desktop)
         print('PASS 8 measured 90 s desktop runs on independent reused profiles')
