@@ -90,6 +90,17 @@ def sample(paint_ms):
     return result
 
 
+def kill_runtime():
+    for pid, _ in snapshot()[1]:
+        try:
+            psutil.Process(pid).kill()
+        except psutil.NoSuchProcess:
+            pass
+    for _ in range(50):
+        if not snapshot()[1]:
+            return
+        time.sleep(.2)
+
 def focus(hwnd):
     if user.GetForegroundWindow() != hwnd:
         user.keybd_event(18, 0, 0, 0)
@@ -201,7 +212,11 @@ def main():
             if compare:
                 # Use the same installed path for both launchers, outside the timer.
                 shutil.copyfile(launchers[arm], target)
-            hwnd, browser, paint = launch()
+            try:
+                hwnd, browser, paint = launch()
+            except BaseException:
+                kill_runtime()
+                raise
             try:
                 if i >= 2:
                     row = {"paintMs": paint, **sample(paint)}
@@ -213,7 +228,11 @@ def main():
                 focus(hwnd)
                 assert logo(hwnd), f"Lost the logo on launch {i + 1} ({arm})"
             finally:
-                close(hwnd, browser)
+                try:
+                    close(hwnd, browser)
+                except BaseException:
+                    kill_runtime()
+                    raise
             assert marker in prefs.read_bytes()
         for arm, rows in results.items():
             assert len(rows) == 4
