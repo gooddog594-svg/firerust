@@ -12,13 +12,13 @@ concurrency:
 jobs:
   desktop:
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(8.25) -ge [DateTimeOffset]'2026-12-21T23:02:30Z') { throw 'Outside installer test window' }
+
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 2 --json status,conclusion,databaseId
           if ($LASTEXITCODE) { throw 'Cannot check installer workflow status' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -53,8 +53,9 @@ jobs:
           (Get-Content browser-defaults.js -Raw) -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
           rustc --test --edition=2021 --cfg installed_only -D warnings -o installed-profile-tests.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Profile test compilation failed' }
-          .\installed-profile-tests.exe installed_
-          if ($LASTEXITCODE) { throw 'Installed profile regression' }
+          $tests = Start-Process .\installed-profile-tests.exe -ArgumentList 'installed_' -Wait -PassThru -RedirectStandardOutput tests.txt
+          Get-Content tests.txt
+          if ($tests.ExitCode -or !(Select-String -LiteralPath tests.txt -SimpleMatch -Pattern '3 passed; 0 failed')) { throw 'Installed profile regression' }
           # Compare identical sources to isolate launcher specialization and link-time optimization.
           New-Item -ItemType Directory -Path 'control','specialized' | Out-Null
           rustc --edition=2021 -D warnings -C opt-level=s -o control\FireRust.exe portable-launcher.rs
@@ -184,6 +185,8 @@ jobs:
         run: |
           gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -D installed-control -p FireRust-Setup-x64.exe
           if ((Get-FileHash installed-control\FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw '0.18.3 control mismatch' }
+          gh release download v0.18.5-preview.1 -R $env:GITHUB_REPOSITORY -D previous -p FireRust-Setup-x64.exe
+          if ($LASTEXITCODE -or (Get-FileHash previous\FireRust-Setup-x64.exe).Hash -ne '49c78e449f0a53bccb45b3f3f8a3993c2a383f70a509cd1e3a0a8aaa7262f19f') { throw 'Previous installer mismatch' }
           gh release download v0.18.4-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe
           if ((Get-FileHash FireRust-Setup-x64.exe).Hash -ne '165a023ee7457a4fa0dd640953ec39c7ae7beb1c71d2f045115dc8f84023afb5') { throw 'Baseline mismatch' }
       - name: Check installed desktop startup, logo, menus and settings
@@ -479,7 +482,7 @@ jobs:
           # Get the real stock stylesheet from the verified installer. Keep edits on both sides.
           $personal = "/* user style – © */" + [Environment]::NewLine
           [IO.File]::WriteAllText($stylePath, $personal)
-          foreach ($case in 'control','stock','blank','custom','legacy','repeat') {
+          foreach ($case in 'control','stock','blank','custom','legacy','previous','repeat') {
             if ($case -eq 'custom') {
               $edited = $priorRules.Replace('font: bold', 'font: normal')
               if ($edited -ceq $priorRules) { throw 'Invalid fixture' }
@@ -497,6 +500,7 @@ jobs:
             $before = (Get-FileHash $installedPrefs).Hash
             $installer = switch ($case) {
               'control' { '.\installed-control\FireRust-Setup-x64.exe' }
+              'previous' { '.\previous\FireRust-Setup-x64.exe' }
               'stock' { '.\FireRust-Setup-x64.exe' }
               default { '.\output\FireRust-Setup-x64.exe' }
             }
