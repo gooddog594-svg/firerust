@@ -123,10 +123,13 @@ def logo(hwnd):
     return sum(r > 210 and g < 165 and b < 100 for r, g, b in image.getdata()) > 20
 
 
-def launch():
+def launch(*, automate=False):
     env = os.environ.copy()
     env.pop("GH_TOKEN", None)
     assert "MOZ_MARIONETTE" not in env and "MOZ_HEADLESS" not in env
+    if automate:
+        # Only the local multi-tab benchmark opts into a driver connection.
+        env["MOZ_MARIONETTE"] = "1"
     start = time.perf_counter()
     subprocess.run([app / "FireRust.exe"], env=env, timeout=10, check=True)
     while time.perf_counter() - start < 30:
