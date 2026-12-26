@@ -10,13 +10,13 @@ concurrency: firerust-windows-optimise
 jobs:
   check:
     runs-on: windows-2025
-    timeout-minutes: 22
+    timeout-minutes: 16
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(22.25) -ge [DateTimeOffset]'2026-12-26T18:14:45Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(16.25) -ge [DateTimeOffset]'2026-12-26T18:02:00Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -40,7 +40,7 @@ jobs:
           $env:FIRERUST_BENCH_HASHES = $original
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependency failure' }
-          $variants = '{"A":{},"B":{"dom.memory.memory_pressure_on_background":1},"C":{"dom.memory.memory_pressure_on_background":2}}'
-          python -u ram.py --variants $variants --tabs 8 --sites 8 --seconds 25
+          $variants = '{"A":{},"B":{"dom.memory.memory_pressure_on_background":2,"dom.ipc.processPriorityManager.backgroundGracePeriodMS":1500},"C":{"image.cache.size":5242880}}'
+          python -u ram.py --variants $variants --tabs 6 --sites 6 --seconds 17 --reverse --gallery
           if ($LASTEXITCODE) { throw 'RAM test failed' }
           if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
