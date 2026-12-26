@@ -1,7 +1,7 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
-AppVersion=0.18.6
+AppVersion=0.18.7
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -12,6 +12,9 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
+
+[Tasks]
+Name: "memorysaver"; Description: "Use less memory for image-heavy tabs (may use more CPU when switching tabs)"; Flags: unchecked
 
 [Files]
 Source: "policies.json"; DestDir: "{app}\runtime\distribution"; Flags: ignoreversion
@@ -25,7 +28,8 @@ Source: "firefox.png"; DestDir: "{app}\home"; Flags: ignoreversion
 Source: "userChrome.css"; DestDir: "{localappdata}\FireRust\profile\chrome"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "FireRust.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "core\*"; DestDir: "{app}\runtime"; Excludes: "onnxruntime.dll,mozinference.dll"; Flags: recursesubdirs ignoreversion createallsubdirs
-Source: "browser-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion
+Source: "standard-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion; Tasks: not memorysaver
+Source: "browser-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion; Tasks: memorysaver
 #ifdef PreparedProfile
 Source: "installed-prefs.js"; DestName: "prefs.js"; DestDir: "{localappdata}\FireRust\profile"; Flags: onlyifdoesntexist uninsneveruninstall
 #else
