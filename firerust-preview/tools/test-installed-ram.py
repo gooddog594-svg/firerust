@@ -48,17 +48,43 @@ for(let i=0;i<650;i++) {
 const records = Array.from({length:32000}, (_,i)=>({i, label:'story-'+n+'-'+i}));
 window.feed = records.filter(x=>x.i%8===0);
 records.length=0;
-document.images[0].decode().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+async function showFeed() {
+  const first=document.images[0];
+  await first.decode();
+  if (location.search==='?gallery') {
+    // A virtualised feed. Keep four DOM nodes and recycle them as the view moves.
+    const slots=[first];
+    for(let k=1;k<4;k++) {
+      const img=document.createElement('img');
+      first.after(img);
+      slots.push(img);
+    }
+    for(let offset=0;offset<20;offset+=4) {
+      await Promise.all(slots.map((img,k)=>{
+        img.src='/slide'+(offset+k)+'.jpg';
+        return img.decode();
+      }));
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    }
+  }
+}
+showFeed().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if (window.feed.length===4000 && main.offsetWidth>0 && document.querySelector('#bar').offsetWidth===160)
     document.title='Loaded '+n;
 })));
 </script>"""
 
+hits = []
+
+
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/photo.jpg':
             data, kind = self.server.photo, 'image/jpeg'
-        elif self.path[1:].isdigit():
+        elif self.path in self.server.slides:
+            data, kind = self.server.slides[self.path], 'image/jpeg'
+            self.server.hits.append(self.path)
+        elif self.path[1:].split('?')[0].isdigit():
             data, kind = HTML, 'text/html'
         else:
             self.send_error(404)
@@ -66,7 +92,7 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', kind)
         self.send_header('Content-Length', str(len(data)))
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', 'public, max-age=3600' if self.path in self.server.slides else 'no-store')
         self.end_headers()
         self.wfile.write(data)
 
@@ -74,15 +100,24 @@ class Page(BaseHTTPRequestHandler):
         pass
 
 
-def sites(stack, count):
+def sites(stack, count, gallery):
     urls = []
     rng = random.Random(617)
+    slides = {}
+    if gallery:
+        for i in range(20):
+            buf = BytesIO()
+            Image.frombytes('RGB', (1280, 800), rng.randbytes(1280*800*3)).save(buf, 'JPEG', quality=78)
+            slides[f'/slide{i}.jpg'] = buf.getvalue()
+        print('Gallery bytes per site',sum(map(len,slides.values())))
     for i in range(1, count+1):
         server = stack.enter_context(ThreadingHTTPServer((f'127.0.0.{i}', 0), Page))
         data = BytesIO()
         image = Image.frombytes('RGB', (1280, 800), rng.randbytes(1280*800*3))
         image.save(data, 'JPEG', quality=70)
         server.photo = data.getvalue()
+        server.slides = slides
+        server.hits = hits
         threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .05}, daemon=True).start()
         stack.callback(server.shutdown)
         urls.append('http://%s:%d' % server.server_address)
@@ -139,9 +174,10 @@ def exercise(driver, hwnd, urls, args):
     before = snapshot()[1]
     tabs = []
     begin = time.perf_counter()
+    start_hits = len(hits)
     for n in range(args.tabs):
         driver.switch_to.new_window('tab')
-        driver.get(urls[n % len(urls)]+'/'+str(n))
+        driver.get(urls[n % len(urls)]+'/'+str(n)+('?gallery' if args.gallery else ''))
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
         token = driver.execute_script("return document.documentElement.dataset.token")
         assert token
@@ -168,6 +204,23 @@ def exercise(driver, hwnd, urls, args):
                          'rgb(12, 34, 56)'], check
     switch_ram, end_cpu = snapshot()
     switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
+    extra = {}
+    if args.gallery:
+        loaded = len(hits)
+        revisit = []
+        for tab, n, token in tabs:
+            driver.switch_to.window(tab)
+            start = time.perf_counter()
+            ok = driver.execute_async_script("""
+                const done=arguments[0], img=document.images[0];
+                img.src='/slide0.jpg';
+                img.decode().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>
+                    done([img.naturalWidth,document.documentElement.dataset.token]))),()=>done(null));
+            """)
+            assert ok == [1280,token], ok
+            revisit.append(1000*(time.perf_counter()-start))
+        extra.update(revisitMs=median(revisit), downloads=loaded-start_hits,
+                     repeatDownloads=len(hits)-loaded)
     for tab, _, _ in tabs:
         driver.switch_to.window(tab)
         driver.close()
@@ -180,6 +233,7 @@ def exercise(driver, hwnd, urls, args):
                lateCpu=late[1], processes=late[2], returnMs=median(latency),
                firstPassMs=median(latency[:args.tabs]), switchSecCPU=switch_cpu,
                switchedMiB=switch_ram, closedMiB=closed[0])
+    row.update(extra)
     if resident is not None:
         row['privateResidentMiB'] = resident
     return {key:round(value, 4) for key,value in row.items()}
@@ -267,9 +321,10 @@ if __name__ == '__main__':
     parser.add_argument('--sites', type=int, default=8)
     parser.add_argument('--seconds', type=int, default=25)
     parser.add_argument('--reverse', action='store_true')
+    parser.add_argument('--gallery', action='store_true')
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
-        urls = sites(stack, args.sites)
+        urls = sites(stack, args.sites, args.gallery)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
     print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
