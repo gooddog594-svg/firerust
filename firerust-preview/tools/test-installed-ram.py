@@ -263,6 +263,14 @@ def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
     orders = ['AB','BA','BA','AB'] if len(variants)==2 else ['ABC','BCA','CAB','CBA','BAC','ACB']
+    if args.compare_tasks:
+        assert variants == {'A': {}, 'B': {}}
+        configs = {arm:Path(arm+'.js').read_bytes() for arm in variants}
+        assert b'image.cache.size' not in configs['A']
+        assert b'pref("image.cache.size", 5242880);' in configs['B']
+        installed = runtime/'defaults/pref/firerust.js'
+        assert configs['B'] == installed.read_bytes()
+        orders = ['AB', 'BA']
     if args.reverse:
         orders = [order[::-1] for order in orders]
     warm = ''.join(reversed(orders[0]))
@@ -289,6 +297,8 @@ def compare(expected, urls, args):
             path = profile.with_name('ram-'+arm)
             path.rename(profile)
             try:
+                if args.compare_tasks:
+                    installed.write_bytes(configs[arm])
                 row = run(port, urls, args)
                 assert f'user_pref("firerust.test.ram", "{arm}");'.encode() in prefs.read_bytes()
             except BaseException:
@@ -308,6 +318,8 @@ def compare(expected, urls, args):
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
     finally:
+        if args.compare_tasks and not snapshot()[1]:
+            installed.write_bytes(configs['B'])
         if not profile.exists():
             original.rename(profile)
     assert prefs.read_bytes() == seed and not (profile/'user.js').exists()
@@ -322,6 +334,7 @@ if __name__ == '__main__':
     parser.add_argument('--seconds', type=int, default=25)
     parser.add_argument('--reverse', action='store_true')
     parser.add_argument('--gallery', action='store_true')
+    parser.add_argument('--compare-tasks', action='store_true')
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
