@@ -4,6 +4,12 @@ Download **FireRust-Setup-x64.exe** from the [releases page](https://github.com/
 
 Fresh installations use the logo-only new tab for Home. Upgrades preserve your existing profile at `%LOCALAPPDATA%\FireRust\profile`, including homepage choices and custom styles. Uninstalling removes the program but leaves the profile in place; delete that folder yourself if you want the profile gone too, after backing up anything you need.
 
+### Optional image cache setting
+
+In 0.18.7, select **Use less memory for image-heavy tabs** during setup to lower the cache for unused compressed images from 20 MiB to 5 MiB. It starts unchecked on a new install. This can reduce memory while browsing photo feeds and cost additional CPU when returning to tabs. It leaves live tabs and their form data in place.
+
+To switch back, close FireRust, run the installer again and clear the checkbox. Both choices change an application default. An explicit profile preference for `image.cache.size` still takes priority.
+
 Performance work is evidence-led and logged in [optimisation.md](optimisation.md), including rejected experiments. Release notes state measured results and their limits; check the SHA-256 in the release notes against your download.
 
 ## Legacy online installer
