@@ -1,0 +1,52 @@
+name: Publish verified FireRust 0.18.6 Windows preview
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/publish-0186.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: firerust-windows-optimise
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: gooddog594-svg/firerust
+      TAG: v0.18.6-preview.1
+      SOURCE: aa54ba2eae3a21f7f5e6995ee81b79340b25e60c
+      EXPECTED: 4291475c582465a4a292a4151a0962fabbdcc6b1ae59b4d809b12bc457dc3456
+    steps:
+      - name: Verify original Windows artifact, stage and verify release downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$GH_REPO"
+          test "$(gh api repos/$GH_REPO/actions/runs/50938582013 --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          test "$(gh api repos/$GH_REPO/actions/runs --jq '[.workflow_runs[] | select(.status != "completed") | .id] | join(",")')" = "$GITHUB_RUN_ID"
+          gh run download 50938582013 -n windows-x64 -D build
+          check() {
+            (cd "$1"
+             printf '%s  FireRust-Setup-x64.exe\n' "$EXPECTED" | sha256sum -c -
+             test "$(tr -d '\r' < SHA256SUMS.txt)" = "$EXPECTED  FireRust-Setup-x64.exe")
+          }
+          check build
+          cat > notes.md <<'EOF'
+          Windows x64 installer only. Download **FireRust-Setup-x64.exe**.
+
+          The launcher checks for an existing profile before creating its directory. Setup now reports version 0.18.6 and preserves existing preferences on upgrade.
+
+          Four paired tests against 0.18.3 measured 460 → 436 MiB early private memory and 952 → 873 ms to a responsive logo. Early CPU rose from 1.67% to 2.34% of one core. These comparisons include changes from 0.18.5.
+
+          [Windows tests](https://github.com/gooddog594-svg/firerust/actions/runs/50938582013) covered desktop startup, JS/CSS rendering, both logo themes, profile reuse, upgrades and uninstall.
+          EOF
+          printf '\nInstaller SHA-256 `%s`\n' "$EXPECTED" >> notes.md
+          gh api "repos/$GH_REPO/compare/$SOURCE...$GITHUB_SHA" | jq -e '.status=="ahead" and (.files|length < 300) and all(.files[]; (.filename==".github/workflows/publish-0186.yml" or .filename=="firerust-preview/optimisation.md" or .filename=="firerust-preview/README.md" or .filename=="firerust-preview/tools/test-installed-idle.py" or .filename=="firerust-preview/tools/test-installed-start.py"))'
+          gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "FireRust 0.18.6 Preview 1 for Windows x64" --notes-file notes.md build/FireRust-Setup-x64.exe build/SHA256SUMS.txt
+          gh release download "$TAG" -D staged
+          check staged
+          gh release edit "$TAG" --draft=false --prerelease
+          gh release download "$TAG" -D published
+          check published
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName
