@@ -1,7 +1,8 @@
 """Check logo paint on a disposable Windows runner, without WebDriver.
 
 Compare the previously shipped Home + stylesheet against the fresh install.
-Keep the installed runtime, profile and other settings fixed. With
+Keep the installed runtime and profile fixed. With --compare-previous,
+switch only the installed launcher and its application defaults. With
 --compare-installed, switch the installed launcher as well as Home and CSS.
 """
 import ctypes
@@ -182,22 +183,30 @@ def main():
                if key + json.dumps(url) + ");" in prefs.read_text(encoding="utf-8")]
     assert len(choices) == 1, choices
     variants = {"A": (home, original.replace(new, old)), "B": (choices[0], original)}
-    compare = sys.argv[1:] == ["--compare-installed"]
+    recent = sys.argv[1:] == ["--compare-previous"]
+    compare = recent or sys.argv[1:] == ["--compare-installed"]
     assert compare or len(sys.argv) == 1
     target = app / "FireRust.exe"
     if compare:
-        control = Path("installed-control")
+        control = Path("latest" if recent else "installed-control")
         launchers = {"A": control / "FireRust.exe", "B": Path("FireRust.exe")}
         assert target.read_bytes() == launchers["B"].read_bytes()
-        previous = profile.with_name("profile-0183")
-        assert old in (previous / "chrome/userContent.css").read_bytes()
+        previous = profile.with_name("profile-0186" if recent else "profile-0183")
+        if recent:
+            assert choices == ["about:newtab"]
+            assert original == (previous / "chrome/userContent.css").read_bytes()
+            variants["A"] = variants["B"]
+            defaults = runtime / "defaults/pref/firerust.js"
+            configs = {"A": (control / "firerust.js").read_bytes(), "B": defaults.read_bytes()}
+        else:
+            assert old in (previous / "chrome/userContent.css").read_bytes()
         def other_settings(text):
             return sorted(s.strip() for s in text.splitlines()
                           if s.startswith("user_pref(") and not s.startswith(key))
         old_seed = (previous / "prefs.js").read_text(encoding="utf-8-sig")
-        assert key + json.dumps(home) + ");" in old_seed
+        assert key + json.dumps(variants["A"][0]) + ");" in old_seed
         assert other_settings(old_seed) == other_settings(seed.decode("utf-8-sig"))
-        print("PASS installed 0.18.3 launcher, Home and styles with matched preferences")
+        print("PASS installed control with matched profile preferences", previous.name)
     print("DESKTOP_CONFIG", home, choices[0], flush=True)
     marker = b'user_pref("firerust.test.retained", 731);'
     with prefs.open("ab") as fp:
@@ -215,6 +224,8 @@ def main():
             if compare:
                 # Use the same installed path for both launchers, outside the timer.
                 shutil.copyfile(launchers[arm], target)
+                if recent:
+                    defaults.write_bytes(configs[arm])
             try:
                 hwnd, browser, paint = launch()
             except BaseException:
@@ -249,6 +260,9 @@ def main():
             prefs.write_bytes(seed)
             if compare:
                 shutil.copyfile(launchers["B"], target)
+                if recent:
+                    defaults.write_bytes(configs["B"])
+                    assert defaults.read_bytes() == configs["B"]
                 assert target.read_bytes() == launchers["B"].read_bytes()
     assert prefs.read_bytes() == seed and not override.exists()
     print("PASS visible desktop logo, clean exit and profile reuse without WebDriver")
