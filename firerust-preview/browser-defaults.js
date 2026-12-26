@@ -64,3 +64,5 @@ pref("browser.tabs.unloadTabInContextMenu", true);
 // Under memory pressure, let Gecko consider tabs inactive for one minute.
 pref("browser.tabs.min_inactive_duration_before_unload", 60000);
 
+// Runtime defaults only. Leave existing profile choices intact.
+pref("image.cache.size", 5242880);
