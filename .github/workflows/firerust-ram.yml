@@ -1,0 +1,46 @@
+name: Measure multi-site RAM on installed FireRust
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/firerust-ram.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency: firerust-windows-optimise
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 22
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ([DateTimeOffset]::UtcNow.AddMinutes(22.25) -ge [DateTimeOffset]'2026-12-26T18:14:45Z') { throw 'Outside benchmark window' }
+          $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
+          if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
+          $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
+          if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
+          gh release download v0.18.6-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe -D candidate
+          if ($LASTEXITCODE -or (Get-FileHash candidate\FireRust-Setup-x64.exe).Hash -ne '4291475c582465a4a292a4151a0962fabbdcc6b1ae59b4d809b12bc457dc3456') { throw 'Candidate mismatch' }
+          foreach ($script in 'start','idle','ram') {
+            $test = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/test-installed-$script.py?ref=$env:GITHUB_SHA" --jq .content | Out-String
+            if ($LASTEXITCODE) { throw 'Test unavailable' }
+            $file = if ($script -eq 'start') { 'desktop.py' } else { "$script.py" }
+            [IO.File]::WriteAllBytes("$PWD\$file", [Convert]::FromBase64String($test))
+          }
+          Remove-Item Env:GH_TOKEN
+          $app = "$env:LOCALAPPDATA\Programs\FireRust"
+          $profile = "$env:LOCALAPPDATA\FireRust\profile"
+          if (Test-Path $profile) { throw 'Expected clean runner' }
+          $files = 'runtime\xul.dll','runtime\firefox.exe','runtime\distribution\policies.json','runtime\browser\omni.ja'
+          $proc = Start-Process .\candidate\FireRust-Setup-x64.exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($proc.ExitCode) { throw 'Install failed' }
+          $original = ($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ','
+          $env:FIRERUST_BENCH_HASHES = $original
+          python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
+          if ($LASTEXITCODE) { throw 'Dependency failure' }
+          $variants = '{"A":{},"B":{"dom.memory.memory_pressure_on_background":1},"C":{"dom.memory.memory_pressure_on_background":2}}'
+          python -u ram.py --variants $variants --tabs 8 --sites 8 --seconds 25
+          if ($LASTEXITCODE) { throw 'RAM test failed' }
+          if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
