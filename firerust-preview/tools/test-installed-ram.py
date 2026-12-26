@@ -204,7 +204,7 @@ def exercise(driver, hwnd, urls, args):
                          'rgb(12, 34, 56)'], check
     switch_ram, end_cpu = snapshot()
     switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
-    extra = {}
+    extra = {"secondPassMs":median(latency[args.tabs:]), "slowestMs":max(latency)}
     if args.gallery:
         loaded = len(hits)
         revisit = []
@@ -264,13 +264,20 @@ def compare(expected, urls, args):
     assert variants['A'] == {} and len(variants) in (2, 3)
     orders = ['AB','BA','BA','AB'] if len(variants)==2 else ['ABC','BCA','CAB','CBA','BAC','ACB']
     if args.compare_tasks:
-        assert variants == {'A': {}, 'B': {}}
-        configs = {arm:Path(arm+'.js').read_bytes() for arm in variants}
+        assert variants in ({'A': {}, 'B': {}}, {'A': {}, 'B': {}, 'C': {}})
+        configs = {arm:Path(arm+'.js').read_bytes() for arm in 'AB'}
         assert b'image.cache.size' not in configs['A']
         assert b'pref("image.cache.size", 5242880);' in configs['B']
         installed = runtime/'defaults/pref/firerust.js'
         assert configs['B'] == installed.read_bytes()
-        orders = ['AB', 'BA']
+        if 'C' in variants:
+            # Vary only the cache size in a copy of the installed saver config.
+            key = b'pref("image.cache.size", 5242880);'
+            assert configs['B'].count(key) == 1
+            configs['C'] = configs['B'].replace(key, b'pref("image.cache.size", 8388608);')
+            print('Cache MiB: A=standard B=5 C=8')
+        else:
+            orders = ['AB', 'BA']
     if args.reverse:
         orders = [order[::-1] for order in orders]
     warm = ''.join(reversed(orders[0]))
@@ -300,6 +307,8 @@ def compare(expected, urls, args):
                 if args.compare_tasks:
                     installed.write_bytes(configs[arm])
                 row = run(port, urls, args)
+                if args.compare_tasks:
+                    assert installed.read_bytes() == configs[arm]
                 assert f'user_pref("firerust.test.ram", "{arm}");'.encode() in prefs.read_bytes()
             except BaseException:
                 kill_runtime()
