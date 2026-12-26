@@ -1,0 +1,54 @@
+name: Publish verified FireRust 0.18.7 Windows preview
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/publish-0187.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: firerust-windows-optimise
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: gooddog594-svg/firerust
+      TAG: v0.18.7-preview.1
+      SOURCE: 2e5d864273092c7aba6213acb08c7f6b72167e00
+      EXPECTED: 6e02e7b7ef9ebc8af257d9fc96f180d36a3e6e89ae412686237048895258cc91
+    steps:
+      - name: Verify original Windows artifact, stage and verify release downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$GH_REPO"
+          test "$(gh api repos/$GH_REPO/actions/runs/51984998171 --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          test "$(gh api repos/$GH_REPO/actions/runs --jq '[.workflow_runs[] | select(.status != "completed") | .id] | join(",")')" = "$GITHUB_RUN_ID"
+          gh run download 51984998171 -n windows-x64 -D build
+          check() {
+            (cd "$1"
+             printf '%s  FireRust-Setup-x64.exe\n' "$EXPECTED" | sha256sum -c -
+             test "$(tr -d '\r' < SHA256SUMS.txt)" = "$EXPECTED  FireRust-Setup-x64.exe")
+          }
+          check build
+          cat > notes.md <<'EOF'
+          Download **FireRust-Setup-x64.exe** for Windows x64. The per-user installer is unsigned. It preserves existing profiles and homepage choices.
+
+          **Optional memory saving** — select **Use less memory for image-heavy tabs** during setup. This lowers the cache for unused compressed images from 20 MiB to 5 MiB. Leave it unchecked for the standard cache. To change it later, close the browser and run setup again.
+
+          In [six local photo feeds](https://github.com/gooddog594-svg/firerust/actions/runs/51983338406), testing this setting on the previous release lowered median private memory from 633 to 600 MiB. Median tab return stayed near 47 ms. Switching twelve times used 0.63 CPU seconds versus 0.35 with the standard cache. Home alone did not use less memory. Results vary with sites and hardware.
+
+          [The packaged installer](https://github.com/gooddog594-svg/firerust/actions/runs/51985870693) saved about 25 MiB of private memory with four local photo feeds open (532 → 508 MiB, two launches per setting). The first pass through those tabs took about 8 ms longer per switch. The median across both passes stayed near 47 ms.
+
+          [0.18.7 Windows checks](https://github.com/gooddog594-svg/firerust/actions/runs/51984998171) covered the downloaded installer, launch, effective cache limit, JS/CSS, Google search, extension controls, logo, upgrades, switching the option off and back on, and profile preservation.
+          EOF
+          printf '\nInstaller SHA-256 `%s`\n' "$EXPECTED" >> notes.md
+          gh api "repos/$GH_REPO/compare/$SOURCE...$GITHUB_SHA" | jq -e '.status=="ahead" and (.files|length < 300) and all(.files[]; (.filename==".github/workflows/publish-0187.yml" or .filename=="firerust-preview/optimisation.md" or .filename=="firerust-preview/README.md" or .filename=="firerust-preview/tools/test-installed-ram.py" or .filename==".github/workflows/firerust-ram.yml"))'
+          gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" --title "FireRust 0.18.7 Preview 1 for Windows x64" --notes-file notes.md build/FireRust-Setup-x64.exe build/SHA256SUMS.txt
+          gh release download "$TAG" -D staged
+          check staged
+          gh release edit "$TAG" --draft=false --prerelease
+          gh release download "$TAG" -D published
+          check published
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName
