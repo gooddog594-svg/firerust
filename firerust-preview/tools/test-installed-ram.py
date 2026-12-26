@@ -1,0 +1,275 @@
+"""Windows CI only. Exercise the installed Gecko tree, not a WebDriver copy.
+
+Use several loopback sites so site isolation stays on. Compare the same profile
+path and launch command, with an independent warmed profile per condition.
+"""
+import argparse
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import random
+import shutil
+import socket
+from statistics import median
+import threading
+import time
+
+from PIL import Image
+import psutil
+from selenium import webdriver
+from selenium.webdriver.firefox.service import Service
+from selenium.webdriver.support.ui import WebDriverWait
+
+from desktop import (app, runtime, profile, prefs, snapshot, launch, close,
+                     logo, focus, kill_runtime)
+from idle import sha256, verify_runtime, with_fixed_runtime
+
+HTML = b"""<!doctype html><meta charset=utf-8><title>Loading</title>
+<style>body{background:rgb(12, 34, 56);color:white;margin:0}
+img{width:480px;height:300px}main{display:grid;grid-template-columns:repeat(3,1fr)}
+article{padding:4px;background:#456;margin:2px}#bar{width:160px;height:20px}</style>
+<div id=bar>FireRust local test</div><input id=entry><br>
+<img src="/photo.jpg"><main></main>
+<script>
+const n = location.pathname.slice(1);
+const root = document.documentElement;
+root.dataset.token = String(Math.random());
+document.querySelector('#entry').value = 'saved-'+n;
+const main = document.querySelector('main');
+for(let i=0;i<650;i++) {
+  const el = document.createElement('article');
+  el.textContent='Item '+i+' in tab '+n;
+  main.append(el);
+}
+// Model a feed which keeps a subset after the initial response is parsed.
+const records = Array.from({length:32000}, (_,i)=>({i, label:'story-'+n+'-'+i}));
+window.feed = records.filter(x=>x.i%8===0);
+records.length=0;
+document.images[0].decode().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if (window.feed.length===4000 && main.offsetWidth>0 && document.querySelector('#bar').offsetWidth===160)
+    document.title='Loaded '+n;
+})));
+</script>"""
+
+class Page(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == '/photo.jpg':
+            data, kind = self.server.photo, 'image/jpeg'
+        elif self.path[1:].isdigit():
+            data, kind = HTML, 'text/html'
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def sites(stack, count):
+    urls = []
+    rng = random.Random(617)
+    for i in range(1, count+1):
+        server = stack.enter_context(ThreadingHTTPServer((f'127.0.0.{i}', 0), Page))
+        data = BytesIO()
+        image = Image.frombytes('RGB', (1280, 800), rng.randbytes(1280*800*3))
+        image.save(data, 'JPEG', quality=70)
+        server.photo = data.getvalue()
+        threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .05}, daemon=True).start()
+        stack.callback(server.shutdown)
+        urls.append('http://%s:%d' % server.server_address)
+    return urls
+
+
+def measure(seconds):
+    start = time.perf_counter()
+    _, previous = snapshot()
+    used = 0.
+    points = []
+    for second in range(1, seconds+1):
+        time.sleep(max(0, start + second - time.perf_counter()))
+        ram, cpu = snapshot()
+        assert cpu, 'Gecko exited'
+        used += sum(max(0, value-previous.get(key, 0)) for key, value in cpu.items())
+        previous = cpu
+        points.append((ram, len(cpu)))
+    elapsed = time.perf_counter()-start
+    return median(x[0] for x in points), 100*used/elapsed, median(x[1] for x in points)
+
+
+def unique_resident():
+    # Sum pages private to each process, avoiding double-counted shared DLLs.
+    before = snapshot()[1]
+    total = 0
+    for pid, birth in before:
+        try:
+            proc = psutil.Process(pid)
+            if proc.create_time() != birth:
+                return None
+            total += proc.memory_full_info().uss
+        except (psutil.NoSuchProcess, psutil.AccessDenied, AttributeError):
+            return None
+    return total/1048576 if before.keys() == snapshot()[1].keys() else None
+
+
+REPAINT = """
+const done=arguments[0];
+requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  const img=document.images[0];
+  done([document.title,document.visibilityState,document.documentElement.dataset.token,
+        document.querySelector('#entry').value,document.querySelector('#bar').offsetWidth,
+        img.complete && img.naturalWidth===1280,document.querySelectorAll('article').length,
+        getComputedStyle(document.body).backgroundColor]);
+}));
+"""
+
+
+def exercise(driver, hwnd, urls, args):
+    first = driver.current_window_handle
+    assert driver.current_url == 'about:newtab' and logo(hwnd)
+    one = measure(5)
+    before = snapshot()[1]
+    tabs = []
+    begin = time.perf_counter()
+    for n in range(args.tabs):
+        driver.switch_to.new_window('tab')
+        driver.get(urls[n % len(urls)]+'/'+str(n))
+        WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
+        token = driver.execute_script("return document.documentElement.dataset.token")
+        assert token
+        tabs.append((driver.current_window_handle, n, token))
+    driver.switch_to.window(first)
+    assert len(driver.window_handles) == args.tabs+1
+    load_ms = (time.perf_counter()-begin)*1000
+    ram, after = snapshot()
+    load_cpu = sum(max(0, v-before.get(k, 0)) for k, v in after.items())
+    early = measure(8)
+    late = measure(args.seconds-8)
+    resident = unique_resident()
+    assert late[2] >= one[2] + len(urls) - 1, (one, late, 'expected multiple isolated sites')
+    focus(hwnd)
+    assert logo(hwnd)
+    latency = []
+    start_cpu = snapshot()[1]
+    for tab, n, token in tabs * 2:
+        start = time.perf_counter()
+        driver.switch_to.window(tab)
+        check = driver.execute_async_script(REPAINT)
+        latency.append(1000*(time.perf_counter()-start))
+        assert check == [f'Loaded {n}', 'visible', token, f'saved-{n}', 160, True, 650,
+                         'rgb(12, 34, 56)'], check
+    switch_ram, end_cpu = snapshot()
+    switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
+    for tab, _, _ in tabs:
+        driver.switch_to.window(tab)
+        driver.close()
+    driver.switch_to.window(first)
+    assert driver.window_handles == [first]
+    WebDriverWait(driver, 4, poll_frequency=.08).until(lambda _:logo(hwnd))
+    closed = measure(3)
+    row = dict(idleMiB=one[0], idleCpu=one[1], loadMs=load_ms, loadSecCPU=load_cpu,
+               openMiB=ram, earlyMiB=early[0], earlyCpu=early[1], lateMiB=late[0],
+               lateCpu=late[1], processes=late[2], returnMs=median(latency),
+               firstPassMs=median(latency[:args.tabs]), switchSecCPU=switch_cpu,
+               switchedMiB=switch_ram, closedMiB=closed[0])
+    if resident is not None:
+        row['privateResidentMiB'] = resident
+    return {key:round(value, 4) for key,value in row.items()}
+
+
+def run(driver_port, urls, args):
+    hwnd, browser, paint = launch(automate=True)
+    opts = webdriver.FirefoxOptions()
+    opts.binary_location = str(runtime/'firefox.exe')
+    service = Service(service_args=['--connect-existing', '--marionette-host','127.0.0.1',
+                                    '--marionette-port',str(driver_port)])
+    with webdriver.Firefox(options=opts, service=service) as driver:
+        assert driver.capabilities['moz:processID'] == browser.pid
+        driver.set_script_timeout(10)
+        row = exercise(driver, hwnd, urls, args)
+    if browser.is_running():
+        close(hwnd, browser)
+    for _ in range(50):
+        if not snapshot()[1]:
+            break
+        time.sleep(.1)
+    assert not snapshot()[1], 'Runtime leak'
+    return dict(paintMs=round(paint, 2), **row)
+
+
+def compare(expected, urls, args):
+    variants = json.loads(args.variants)
+    assert variants['A'] == {} and len(variants) in (2, 3)
+    orders = ['AB','BA','BA','AB'] if len(variants)==2 else ['ABC','BCA','CAB','CBA','BAC','ACB']
+    if args.reverse:
+        orders = [order[::-1] for order in orders]
+    warm = ''.join(reversed(orders[0]))
+    rows = {arm: [] for arm in variants}
+    assert not (profile/'user.js').exists() and not snapshot()[1]
+    original = profile.with_name('ram-original')
+    seed = prefs.read_bytes()
+    exe = sha256(app/'FireRust.exe')
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    profile.rename(original)
+    try:
+        for arm, prefs_map in variants.items():
+            path = profile.with_name('ram-'+arm)
+            shutil.copytree(original, path)
+            settings = {'marionette.port':port, 'browser.preonboarding.enabled':False, **prefs_map}
+            (path/'user.js').write_text(''.join(f'user_pref({json.dumps(k)}, {json.dumps(v)});\n'
+                                                for k,v in settings.items()),encoding='utf-8')
+            with (path/'prefs.js').open('ab') as out:
+                out.write(f'\nuser_pref("firerust.test.ram", "{arm}");\n'.encode())
+        print('CONFIG', variants, orders, len(urls), args.tabs, args.seconds, flush=True)
+        for i,arm in enumerate(warm + ''.join(orders)):
+            path = profile.with_name('ram-'+arm)
+            path.rename(profile)
+            try:
+                row = run(port, urls, args)
+                assert f'user_pref("firerust.test.ram", "{arm}");'.encode() in prefs.read_bytes()
+            except BaseException:
+                kill_runtime()
+                raise
+            finally:
+                if not snapshot()[1]:
+                    profile.rename(path)
+            assert sha256(app/'FireRust.exe') == exe
+            verify_runtime(expected, f'after launch {i+1}')
+            measured = i >= len(warm)
+            if measured:
+                rows[arm].append(row)
+            print('RESULT' if measured else 'WARMUP',arm,json.dumps(row),flush=True)
+        for arm, trials in rows.items():
+            assert len(trials) == len(orders)
+            keys = sorted(set.intersection(*(set(t) for t in trials)))
+            print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
+    finally:
+        if not profile.exists():
+            original.rename(profile)
+    assert prefs.read_bytes() == seed and not (profile/'user.js').exists()
+
+
+if __name__ == '__main__':
+    assert not os.getenv('GH_TOKEN') and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--variants', required=True)
+    parser.add_argument('--tabs', type=int, default=8)
+    parser.add_argument('--sites', type=int, default=8)
+    parser.add_argument('--seconds', type=int, default=25)
+    parser.add_argument('--reverse', action='store_true')
+    args = parser.parse_args()
+    assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
+    with ExitStack() as stack:
+        urls = sites(stack, args.sites)
+        with_fixed_runtime(lambda expected: compare(expected,urls,args))
+    print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
