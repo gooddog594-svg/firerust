@@ -274,8 +274,8 @@ def compare(expected, urls, args):
             # Vary only the cache size in a copy of the installed saver config.
             key = b'pref("image.cache.size", 5242880);'
             assert configs['B'].count(key) == 1
-            configs['C'] = configs['B'].replace(key, b'pref("image.cache.size", 8388608);')
-            print('Cache MiB: A=standard B=5 C=8')
+            configs['C'] = configs['B'].replace(key, f'pref("image.cache.size", {args.cache_mib * 1048576});'.encode())
+            print(f'Cache MiB A=standard B=5 C={args.cache_mib}')
         else:
             orders = ['AB', 'BA']
     if args.reverse:
@@ -326,6 +326,12 @@ def compare(expected, urls, args):
             assert len(trials) == len(orders)
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
+        if args.compare_tasks and 'C' in rows:
+            for key in ('lateMiB', 'privateResidentMiB', 'returnMs', 'switchSecCPU', 'repeatDownloads'):
+                pairs = list(zip(rows['B'], rows['C']))
+                if all(key in b and key in c for b,c in pairs):
+                    delta = [c[key]-b[key] for b,c in pairs]
+                    print('C minus B', key, round(median(delta), 4), 'lower in', sum(d<0 for d in delta), 'of', len(delta))
     finally:
         if args.compare_tasks and not snapshot()[1]:
             installed.write_bytes(configs['B'])
@@ -344,6 +350,7 @@ if __name__ == '__main__':
     parser.add_argument('--reverse', action='store_true')
     parser.add_argument('--gallery', action='store_true')
     parser.add_argument('--compare-tasks', action='store_true')
+    parser.add_argument('--cache-mib', type=int, choices=(1, 2, 3, 8), default=8)
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
