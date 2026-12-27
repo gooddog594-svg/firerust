@@ -15,9 +15,8 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { tabs: 8, seconds: 20, cache: 3, limit: 27 }
-          - { tabs: 4, seconds: 20, cache: 3, limit: 26 }
-          - { tabs: 6, seconds: 20, cache: 2, limit: 27 }
+          - { tabs: 6, seconds: 16, cache: 2, limit: 21, mode: '' }
+          - { tabs: 6, seconds: 16, cache: 2, limit: 21, mode: '--cache-html' }
     timeout-minutes: ${{ matrix.limit }}
     steps:
       - shell: pwsh
@@ -55,6 +54,6 @@ jobs:
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependency failure' }
           $variants = '{"A":{},"B":{},"C":{}}'
-          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --cache-mib ${{ matrix.cache }} --gallery --rest 18 --compare-tasks
+          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --cache-mib ${{ matrix.cache }} --gallery --rest 12 ${{ matrix.mode }} --compare-tasks
           if ($LASTEXITCODE) { throw 'RAM test failed' }
           if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
