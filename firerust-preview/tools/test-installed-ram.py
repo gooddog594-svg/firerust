@@ -278,6 +278,9 @@ def compare(expected, urls, args):
             print(f'Cache MiB A=standard B=5 C={args.cache_mib}')
         else:
             orders = ['AB', 'BA']
+    if args.latin_square:
+        assert len(variants) == 3
+        orders = orders[:3]  # ABC, BCA, CAB. Each arm occupies each position once.
     if args.reverse:
         orders = [order[::-1] for order in orders]
     warm = ''.join(reversed(orders[0]))
@@ -361,6 +364,7 @@ if __name__ == '__main__':
     parser.add_argument('--gallery', action='store_true')
     parser.add_argument('--compare-tasks', action='store_true')
     parser.add_argument('--cache-mib', type=int, choices=(1, 2, 3, 4, 8), default=8)
+    parser.add_argument('--latin-square', action='store_true')
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
