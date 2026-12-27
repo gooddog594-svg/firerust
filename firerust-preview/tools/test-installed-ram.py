@@ -82,7 +82,9 @@ hits = []
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == '/photo.jpg':
+        if self.path == '/next':
+            data, kind = b'<!doctype html><title>Next</title>', 'text/html'
+        elif self.path == '/photo.jpg':
             data, kind = self.server.photo, 'image/jpeg'
         elif self.path in self.server.slides:
             data, kind = self.server.slides[self.path], 'image/jpeg'
@@ -241,7 +243,11 @@ def exercise(driver, hwnd, urls, args):
         tab, n, token = tabs[-1]
         driver.switch_to.window(tab)
         url = driver.current_url
-        driver.get('about:blank')
+        if args.same_site:
+            driver.get(urls[n % len(urls)] + '/next')
+            assert driver.title == 'Next'
+        else:
+            driver.get('about:blank')
         start = time.perf_counter()
         driver.back()
         # History can restore the old title before the new document decodes its images.
@@ -407,6 +413,7 @@ if __name__ == '__main__':
     parser.add_argument('--latin-square', action='store_true')
     parser.add_argument('--rest', type=int, choices=range(0, 61), default=0)
     parser.add_argument('--cache-html', action='store_true')
+    parser.add_argument('--same-site', action='store_true')
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
