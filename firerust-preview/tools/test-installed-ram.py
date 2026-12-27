@@ -360,7 +360,7 @@ if __name__ == '__main__':
     parser.add_argument('--reverse', action='store_true')
     parser.add_argument('--gallery', action='store_true')
     parser.add_argument('--compare-tasks', action='store_true')
-    parser.add_argument('--cache-mib', type=int, choices=(1, 2, 3, 8), default=8)
+    parser.add_argument('--cache-mib', type=int, choices=(1, 2, 3, 4, 8), default=8)
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
