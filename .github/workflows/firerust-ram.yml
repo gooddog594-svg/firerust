@@ -55,6 +55,6 @@ jobs:
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependency failure' }
           $variants = '{"A":{},"B":{},"C":{}}'
-          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --gallery --rest 30 --trio --cache-mib 2 ${{ matrix.order }} --cache-html --same-site --compare-tasks
+          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --gallery --rest 30 --trio --cache-mib 2 ${{ matrix.order }} --cache-html --compare-tasks
           if ($LASTEXITCODE) { throw 'RAM test failed' }
           if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
