@@ -37,6 +37,9 @@ article{padding:4px;background:#456;margin:2px}#bar{width:160px;height:20px}</st
 const n = location.pathname.slice(1);
 const root = document.documentElement;
 root.dataset.token = String(Math.random());
+window.addEventListener('pageshow', event => {
+  root.dataset.restored = String(event.persisted);
+});
 document.querySelector('#entry').value = 'saved-'+n;
 const main = document.querySelector('main');
 for(let i=0;i<650;i++) {
@@ -70,7 +73,7 @@ async function showFeed() {
 }
 showFeed().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if (window.feed.length===4000 && main.offsetWidth>0 && document.querySelector('#bar').offsetWidth===160)
-    document.title='Loaded '+n;
+    { root.dataset.ready = 'yes'; document.title='Loaded '+n; }
 })));
 </script>"""
 
@@ -92,7 +95,8 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', kind)
         self.send_header('Content-Length', str(len(data)))
-        self.send_header('Cache-Control', 'public, max-age=3600' if self.path in self.server.slides else 'no-store')
+        self.send_header('Cache-Control', 'public, max-age=3600' if self.path in self.server.slides or
+                         (self.server.cache_html and kind == 'text/html') else 'no-store')
         self.end_headers()
         self.wfile.write(data)
 
@@ -100,7 +104,7 @@ class Page(BaseHTTPRequestHandler):
         pass
 
 
-def sites(stack, count, gallery):
+def sites(stack, count, gallery, cache_html=False):
     urls = []
     rng = random.Random(617)
     slides = {}
@@ -115,6 +119,7 @@ def sites(stack, count, gallery):
         data = BytesIO()
         image = Image.frombytes('RGB', (1280, 800), rng.randbytes(1280*800*3))
         image.save(data, 'JPEG', quality=70)
+        server.cache_html = cache_html
         server.photo = data.getvalue()
         server.slides = slides
         server.hits = hits
@@ -239,12 +244,23 @@ def exercise(driver, hwnd, urls, args):
         driver.get('about:blank')
         start = time.perf_counter()
         driver.back()
-        WebDriverWait(driver, 10, poll_frequency=.02).until(lambda d:d.title == 'Loaded '+str(n))
+        # History can restore the old title before the new document decodes its images.
+        WebDriverWait(driver, 10, poll_frequency=.02).until(lambda d:d.execute_script("""
+            const state=document.documentElement.dataset;
+            return state.ready === 'yes' && !!state.restored &&
+                [...document.images].every(img=>img.complete && img.naturalWidth===1280);
+        """))
         check = driver.execute_async_script(REPAINT)
         extra['backMs'] = 1000*(time.perf_counter()-start)
         assert driver.current_url == url and check[:2] == [f'Loaded {n}', 'visible']
         assert check[3:] == [f'saved-{n}', 160, True, 650, 'rgb(12, 34, 56)'], check
         extra['backRetained'] = int(check[2] == token)
+        restored = driver.execute_script("return document.documentElement.dataset.restored")
+        assert restored in ('true', 'false')
+        assert (restored == 'true') == (check[2] == token), (restored, check[2], token)
+        after_back = unique_resident()
+        if after_back is not None:
+            extra['backUSS'] = after_back
     for tab, _, _ in tabs:
         driver.switch_to.window(tab)
         driver.close()
@@ -364,7 +380,7 @@ def compare(expected, urls, args):
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
         if args.compare_tasks and 'C' in rows:
-            for key in ('lateMiB', 'switchUSS', 'restMiB', 'restUSS', 'restCPU', 'backMs', 'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
+            for key in ('lateMiB', 'switchUSS', 'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS', 'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
                 pairs = list(zip(rows['B'], rows['C']))
                 if all(key in b and key in c for b,c in pairs):
                     delta = [c[key]-b[key] for b,c in pairs]
@@ -390,9 +406,10 @@ if __name__ == '__main__':
     parser.add_argument('--cache-mib', type=int, choices=(1, 2, 3, 4, 8), default=8)
     parser.add_argument('--latin-square', action='store_true')
     parser.add_argument('--rest', type=int, choices=range(0, 61), default=0)
+    parser.add_argument('--cache-html', action='store_true')
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
-        urls = sites(stack, args.sites, args.gallery)
+        urls = sites(stack, args.sites, args.gallery, args.cache_html)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
     print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
