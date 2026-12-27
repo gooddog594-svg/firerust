@@ -248,8 +248,17 @@ def exercise(driver, hwnd, urls, args):
         driver.switch_to.window(tab)
         url = driver.current_url
         if args.same_site:
-            driver.get(urls[n % len(urls)] + '/next')
-            assert driver.title == 'Next'
+            # Use an in-page navigation with a real history entry.
+            link = driver.execute_script("""
+                const a = document.createElement('a');
+                a.href = '/next';
+                a.textContent = 'Next';
+                document.body.prepend(a);
+                return a;
+            """)
+            link.click()
+            WebDriverWait(driver, 10).until(lambda d:d.title == 'Next')
+            assert driver.current_url == urls[n % len(urls)] + '/next'
         else:
             driver.get('about:blank')
         start = time.perf_counter()
