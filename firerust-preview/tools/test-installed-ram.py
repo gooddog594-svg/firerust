@@ -131,7 +131,7 @@ def sites(stack, count, gallery, cache_html=False):
     return urls
 
 
-def measure(seconds):
+def measure(seconds, samples=None):
     start = time.perf_counter()
     _, previous = snapshot()
     used = 0.
@@ -143,6 +143,10 @@ def measure(seconds):
         used += sum(max(0, value-previous.get(key, 0)) for key, value in cpu.items())
         previous = cpu
         points.append((ram, len(cpu)))
+        if samples is not None and second in (6, 12, 18, 24) and second < seconds:
+            uss = unique_resident()
+            if uss is not None:
+                samples[f'uss{second}'] = uss
     elapsed = time.perf_counter()-start
     return median(x[0] for x in points), 100*used/elapsed, median(x[1] for x in points)
 
@@ -215,7 +219,7 @@ def exercise(driver, hwnd, urls, args):
     if args.rest:
         # Keep the last feed visible and the other tabs in the background.
         switched = unique_resident()
-        rest = measure(args.rest)
+        rest = measure(args.rest, extra)
         settled = unique_resident()
         extra.update(restMiB=rest[0], restCPU=rest[1])
         if switched is not None:
@@ -321,7 +325,12 @@ def compare(expected, urls, args):
             key = b'pref("image.cache.size", 5242880);'
             assert configs['B'].count(key) == 1
             configs['C'] = configs['B'].replace(key, f'pref("image.cache.size", {args.cache_mib * 1048576});'.encode())
-            print(f'Cache MiB A=standard B=5 C={args.cache_mib}')
+            if args.trio:
+                assert args.cache_mib == 2
+                configs['A'] = configs['B'].replace(key, b'pref("image.cache.size", 3145728);')
+                print('Cache MiB A=3 B=5 C=2')
+            else:
+                print(f'Cache MiB A=standard B=5 C={args.cache_mib}')
         else:
             orders = ['AB', 'BA']
     if args.latin_square:
@@ -329,6 +338,7 @@ def compare(expected, urls, args):
         orders = orders[:3]  # ABC, BCA, CAB. Each arm occupies each position once.
     if args.reverse:
         orders = [order[::-1] for order in orders]
+    seed_arm = 'B' if args.trio else 'A'
     warm = ''.join(reversed(orders[0]))
     rows = {arm: [] for arm in variants}
     assert not (profile/'user.js').exists() and not snapshot()[1]
@@ -354,9 +364,9 @@ def compare(expected, urls, args):
             measured = i >= len(warm)
             clone = args.compare_tasks and measured
             if clone:
-                # Reuse A's post-warmup state byte-for-byte, including the probe token.
+                # Reuse the shared seed's post-warmup state byte-for-byte, including the probe token.
                 # Only delete the disposable copy after the browser has exited.
-                shutil.copytree(profile.with_name('ram-A'), profile)
+                shutil.copytree(profile.with_name('ram-'+seed_arm), profile)
             else:
                 path.rename(profile)
             try:
@@ -365,7 +375,7 @@ def compare(expected, urls, args):
                 row = run(port, urls, args)
                 if args.compare_tasks:
                     assert installed.read_bytes() == configs[arm]
-                marker = 'A' if clone else arm
+                marker = seed_arm if clone else arm
                 assert f'user_pref("firerust.test.ram", "{marker}");'.encode() in prefs.read_bytes()
             except BaseException:
                 kill_runtime()
@@ -386,7 +396,7 @@ def compare(expected, urls, args):
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
         if args.compare_tasks and 'C' in rows:
-            for key in ('lateMiB', 'switchUSS', 'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS', 'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
+            for key in ('lateMiB', 'switchUSS', 'uss6', 'uss12', 'uss18', 'uss24', 'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS', 'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
                 pairs = list(zip(rows['B'], rows['C']))
                 if all(key in b and key in c for b,c in pairs):
                     delta = [c[key]-b[key] for b,c in pairs]
@@ -414,7 +424,10 @@ if __name__ == '__main__':
     parser.add_argument('--rest', type=int, choices=range(0, 61), default=0)
     parser.add_argument('--cache-html', action='store_true')
     parser.add_argument('--same-site', action='store_true')
+    parser.add_argument('--trio', action='store_true')
     args = parser.parse_args()
+    if args.trio:
+        assert args.compare_tasks and 'C' in json.loads(args.variants)
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
         urls = sites(stack, args.sites, args.gallery, args.cache_html)
