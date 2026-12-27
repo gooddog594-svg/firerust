@@ -306,3 +306,21 @@ Verified v0.18.3-preview.1 setup, reused profile, 4 warmups then 12 launches per
 - [0.18.7 installer](https://github.com/gooddog594-svg/firerust/actions/runs/51984998171) offers the 5 MiB cache as an unchecked task. The runtime reported 5,242,880 bytes and no user override. Verified normal and renamed launches, JS/CSS, Google, extension controls, light/dark logo, upgrades through 0.18.6, opt-out, re-enabling and uninstall. SHA-256 `6e02e7b7ef9ebc8af257d9fc96f180d36a3e6e89ae412686237048895258cc91`.
 - [Paired 0.18.7 check](https://github.com/gooddog594-svg/firerust/actions/runs/51985870693), normal vs memory-saving setup on the same Gecko build, no injected cache preference. Four photo feeds, one warmup per option and two measured launches each in BAAB order. Median private memory at 9–10 s fell 532.3 → 507.7 MiB. Unique resident memory at 10 s fell 513.3 → 392.4 MiB. First-pass tab return rose 47.8 → 55.3 ms and the combined median stayed near 47 ms. CPU over eight switches rose 0.34 → 0.39 s. No extra requests on the explicit image revisit. Keep this optional. Next test an intermediate 8 MiB cache with more repeated trials and longer idle windows.
 - [Installed 0.18.7 cache comparison](https://github.com/gooddog594-svg/firerust/actions/runs/51996043555) across all six launch orders with four photo feeds. Standard / 5 / 8 MiB medians were 550 / 498 / 511 MiB private commit at 9–14 s and 499 / 406 / 460 MiB unique resident at 14 s. Eight switches used 0.211 / 0.172 / 0.203 CPU seconds. Home already differed by up to 30 MiB across warmed profiles. Keep 5 MiB optional and reject 8 MiB. [Next trials](https://github.com/gooddog594-svg/firerust/actions/runs/52022755046) compare 2 and 3 MiB with the same installed 5 MiB option and standard setup.
+
+
+## 27 December 2026 — smaller image caches
+
+All four [gallery jobs](https://github.com/gooddog594-svg/firerust/actions/runs/52022755046) passed. Keep standard as default and 5 MiB optional. Reject 2 MiB for general use and hold 3 MiB for replication.
+
+Memory medians show A standard / B installed 5 MiB / C candidate. Deltas are medians of six paired C − B differences, independent of the displayed rounding. Counts show pairs with lower memory. Repeat download deltas were zero in every job.
+
+| Job | C MiB | Late commit MiB A/B/C | Private resident MiB A/B/C | Δ commit MiB | Δ resident MiB | Δ tab return ms | Δ switch CPU s |
+|---|---:|---|---|---:|---:|---:|---:|
+| [4 tabs, 35 s](https://github.com/gooddog594-svg/firerust/actions/runs/52022755046/job/160850679504) | 3 | 533.72 / 511.80 / 499.61 | 383.78 / 356.55 / 336.31 | -11.9785 (6/6) | -19.0665 (6/6) | -0.3 | -0.086 |
+| [6 tabs, 49 s](https://github.com/gooddog594-svg/firerust/actions/runs/52022755046/job/160850679833) | 2 | 566.95 / 548.79 / 538.44 | 449.55 / 410.87 / 376.88 | -10.5274 (5/6) | -34.6152 (6/6) | -6.9195 | -0.125 |
+| [8 tabs, 24 s](https://github.com/gooddog594-svg/firerust/actions/runs/52022755046/job/160850679868) | 2 | 722.37 / 676.06 / 650.55 | 620.74 / 521.55 / 455.46 | -25.462 (6/6) | -65.8926 (6/6) | +0.1591 | +0.0781 |
+| [4 tabs, 16 s](https://github.com/gooddog594-svg/firerust/actions/runs/52022755046/job/160850679883) | 2 | 517.60 / 495.87 / 510.55 | 435.87 / 380.98 / 375.26 | +15.1758 (0/6) | -7.1406 (4/6) | -0.1601 | +0.0157 |
+
+- At 2 MiB, four tabs used more late commit in all six pairs. Home already differed by 30.2 MiB between C and B. Eight tabs saved the most memory but cost switch CPU and slightly increased paired return time. Median first pass rose 55.4 → 57.7 ms and slowest switch rose 69.3 → 78.8 ms. Six tabs improved against B but switch CPU still exceeded standard (1.047 vs 0.898 s).
+- At 3 MiB, both memory measures improved in every pair. Paired switching improved against B, but median switch CPU exceeded standard (0.859 vs 0.836 s). Median load CPU rose 4.484 → 4.570 s and revisit time rose 28.8 → 32.3 ms against B.
+- Synthetic galleries, different observation windows and profile offsets limit comparisons. Small timing differences may reflect noise. Next compare standard, 5 and 3 MiB at 4, 6 and 8 tabs with identical cloned profiles, fixed 35 s windows and repeated balanced orders. Report home-adjusted commit alongside absolute memory, load and switch CPU, revisit and tail latency. Reject repeatable regressions.
