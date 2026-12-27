@@ -324,3 +324,18 @@ Memory medians show A standard / B installed 5 MiB / C candidate. Deltas are med
 - At 2 MiB, four tabs used more late commit in all six pairs. Home already differed by 30.2 MiB between C and B. Eight tabs saved the most memory but cost switch CPU and slightly increased paired return time. Median first pass rose 55.4 → 57.7 ms and slowest switch rose 69.3 → 78.8 ms. Six tabs improved against B but switch CPU still exceeded standard (1.047 vs 0.898 s).
 - At 3 MiB, both memory measures improved in every pair. Paired switching improved against B, but median switch CPU exceeded standard (0.859 vs 0.836 s). Median load CPU rose 4.484 → 4.570 s and revisit time rose 28.8 → 32.3 ms against B.
 - Synthetic galleries, different observation windows and profile offsets limit comparisons. Small timing differences may reflect noise. Next compare standard, 5 and 3 MiB at 4, 6 and 8 tabs with identical cloned profiles, fixed 35 s windows and repeated balanced orders. Report home-adjusted commit alongside absolute memory, load and switch CPU, revisit and tail latency. Reject repeatable regressions.
+
+### 27 Dec 2026 — shared profile cache tests
+
+Installed 0.18.7 on Windows x64, standard / optional 5 MiB / candidate. Each measured launch restored the same warmed standard profile within its job. All five jobs passed (81 measured launches plus 15 warmups). No repeat image downloads during the gallery revisit checks. Each delta below is the median of within-block differences against 5 MiB, not a difference of independent medians.
+
+| [3 MiB gallery run](https://github.com/gooddog594-svg/firerust/actions/runs/52113479416), 35 s | Private commit MiB | Growth from home MiB | Unique resident MiB | Load CPU s | Switch CPU s | Return ms | Slowest ms | Revisit ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 feeds | -9.49 | -10.73 | -16.24 | +0.109 | 0.000 | +1.12 | +0.13 | -2.26 |
+| 6 feeds | -15.93 | -15.97 | -25.28 | -0.016 | +0.063 | +2.24 | +1.44 | +1.93 |
+| 8 feeds | -20.02 | -20.08 | -40.76 | +0.250 | +0.164 | -0.30 | +0.06 | +6.22 |
+
+- Both memory measures fell in all 18 pairs. Switch CPU rose in 5/6 pairs at both six and eight feeds. The eight-feed median resident totals were 519 / 456 / 416 MiB. These synthetic results do not establish a home idle gain.
+- [4 MiB, six feeds](https://github.com/gooddog594-svg/firerust/actions/runs/52120526630) saved 8.34 MiB commit but only 3.25 MiB resident (4/6). Slowest switch increased in every pair, median +1.33 ms.
+- [3 MiB, four lighter pages](https://github.com/gooddog594-svg/firerust/actions/runs/52123053646) used a shorter 12 s window and three position-balanced orders. Resident delta -4.09 MiB (2/3), commit +2.04 MiB, load CPU +0.141 s (higher 3/3). Treat as exploratory.
+- Keep 5 MiB optional. Neither smaller limit passed the regression checks. Next isolate decoded image retention after closing galleries, with equal observation windows and a back-navigation latency check.
