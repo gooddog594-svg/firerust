@@ -205,6 +205,16 @@ def exercise(driver, hwnd, urls, args):
     switch_ram, end_cpu = snapshot()
     switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
     extra = {"secondPassMs":median(latency[args.tabs:]), "slowestMs":max(latency)}
+    if args.rest:
+        # Keep the last feed visible and the other tabs in the background.
+        switched = unique_resident()
+        rest = measure(args.rest)
+        settled = unique_resident()
+        extra.update(restMiB=rest[0], restCPU=rest[1])
+        if switched is not None:
+            extra['switchUSS'] = switched
+        if settled is not None:
+            extra['restUSS'] = settled
     if args.gallery:
         loaded = len(hits)
         revisit = []
@@ -221,6 +231,20 @@ def exercise(driver, hwnd, urls, args):
             revisit.append(1000*(time.perf_counter()-start))
         extra.update(revisitMs=median(revisit), downloads=loaded-start_hits,
                      repeatDownloads=len(hits)-loaded)
+    if args.rest:
+        # Test Back after the image measurements, without counting reloads as cache hits.
+        tab, n, token = tabs[-1]
+        driver.switch_to.window(tab)
+        url = driver.current_url
+        driver.get('about:blank')
+        start = time.perf_counter()
+        driver.back()
+        WebDriverWait(driver, 10, poll_frequency=.02).until(lambda d:d.title == 'Loaded '+str(n))
+        check = driver.execute_async_script(REPAINT)
+        extra['backMs'] = 1000*(time.perf_counter()-start)
+        assert driver.current_url == url and check[:2] == [f'Loaded {n}', 'visible']
+        assert check[3:] == [f'saved-{n}', 160, True, 650, 'rgb(12, 34, 56)'], check
+        extra['backRetained'] = int(check[2] == token)
     for tab, _, _ in tabs:
         driver.switch_to.window(tab)
         driver.close()
@@ -340,7 +364,7 @@ def compare(expected, urls, args):
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
         if args.compare_tasks and 'C' in rows:
-            for key in ('lateMiB', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
+            for key in ('lateMiB', 'switchUSS', 'restMiB', 'restUSS', 'restCPU', 'backMs', 'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
                 pairs = list(zip(rows['B'], rows['C']))
                 if all(key in b and key in c for b,c in pairs):
                     delta = [c[key]-b[key] for b,c in pairs]
@@ -365,6 +389,7 @@ if __name__ == '__main__':
     parser.add_argument('--compare-tasks', action='store_true')
     parser.add_argument('--cache-mib', type=int, choices=(1, 2, 3, 4, 8), default=8)
     parser.add_argument('--latin-square', action='store_true')
+    parser.add_argument('--rest', type=int, choices=range(0, 61), default=0)
     args = parser.parse_args()
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
     with ExitStack() as stack:
