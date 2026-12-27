@@ -15,14 +15,16 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { tabs: 4, seconds: 10, limit: 6 }
+          - { tabs: 6, seconds: 16, limit: 28, order: '' }
+          - { tabs: 6, seconds: 16, limit: 28, order: '--reverse' }
+          - { tabs: 8, seconds: 16, limit: 29, order: '' }
     timeout-minutes: ${{ matrix.limit }}
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(${{ matrix.limit }} + 0.1) -ge [DateTimeOffset]'2026-12-27T17:25:25Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(${{ matrix.limit }} + 0.1) -ge [DateTimeOffset]'2026-12-28T00:04:15Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -52,7 +54,7 @@ jobs:
           $env:FIRERUST_BENCH_HASHES = $original
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependency failure' }
-          $variants = '{"A":{},"B":{}}'
-          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --gallery --rest 18 --cache-html --same-site --compare-tasks
+          $variants = '{"A":{},"B":{},"C":{}}'
+          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --gallery --rest 30 --trio --cache-mib 2 ${{ matrix.order }} --cache-html --same-site --compare-tasks
           if ($LASTEXITCODE) { throw 'RAM test failed' }
           if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
