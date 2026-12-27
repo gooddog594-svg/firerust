@@ -341,3 +341,17 @@ Installed 0.18.7 on Windows x64, standard / optional 5 MiB / candidate. Each mea
 - Immediately after two rounds of switching, private commit differences shrank to -0.73 / -1.15 / -0.30 MiB at 3 MiB. Unique resident memory was measured before switching only. Home commit differences were +1.83 / +0.22 / -0.55 MiB. No consistent startup or idle CPU gain.
 - After closing the feeds, the three-second paired private commit deltas were +0.19 / -0.44 / -0.37 MiB for 3 MiB at 4 / 6 / 8 feeds and -0.19 MiB for 4 MiB at six feeds. This measures private commit only. Replaying the logs confirmed the launch orders, paired deltas and home adjustments.
 - Keep 5 MiB optional. Neither smaller limit passed the regression checks. Next measure unique resident memory after switching and after a second idle interval, alongside redraw CPU and back-navigation latency.
+
+### 27 Dec 2026 — memory after switching and Back
+
+Installed 0.18.7, same warmed seed per job, six balanced blocks. Median paired changes in unique resident MiB vs the optional 5 MiB setting. One feed remained visible during the second idle period.
+
+| Trial | Before switching | After two rounds | After idle | After Back |
+|---|---:|---:|---:|---:|
+| [4 feeds, 3 MiB, 18 s idle](https://github.com/gooddog594-svg/firerust/actions/runs/52133676379/job/161206182726) | -29.2 | -10.7 | +0.03 | unavailable |
+| [8 feeds, 3 MiB, 18 s idle](https://github.com/gooddog594-svg/firerust/actions/runs/52133676379/job/161206183203) | -72.4 | -21.4 | -1.7 | unavailable |
+| [6 feeds, 2 MiB, 12 s idle](https://github.com/gooddog594-svg/firerust/actions/runs/52139486739/job/161224823525) | -37.5 | -37.9 | -52.0 | -15.5 |
+| [6 feeds, 2 MiB, cacheable HTML](https://github.com/gooddog594-svg/firerust/actions/runs/52139486739/job/161224823792) | -55.8 | -57.1 | -39.6 | -13.6 |
+
+- The initial six-feed warmup failed image readiness after Back. Replaced title-only waiting with explicit page readiness and decoded image checks. Both six-feed repeats passed. Back followed the image revisit step and reloaded the page in all measured launches, including the [four-launch same-site control](https://github.com/gooddog594-svg/firerust/actions/runs/52143921244). No page restoration speed claim.
+- Keep 5 MiB optional. At 2 MiB cacheable idle CPU rose by 0.13 percentage points in paired medians and load CPU rose 0.25 s. At 3 MiB little remained after 18 s. The idle windows differ. Next compare 2 and 3 MiB at six feeds with identical 30 s idle and multiple resident samples.
