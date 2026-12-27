@@ -71,7 +71,7 @@ async function showFeed() {
     }
   }
 }
-showFeed().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+showFeed().catch(error=>{root.dataset.failure=String(error); throw error;}).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if (window.feed.length===4000 && main.offsetWidth>0 && document.querySelector('#bar').offsetWidth===160)
     { root.dataset.ready = 'yes'; document.title='Loaded '+n; }
 })));
@@ -257,6 +257,7 @@ def exercise(driver, hwnd, urls, args):
         # History can restore the old title before the new document decodes its images.
         WebDriverWait(driver, 10, poll_frequency=.02).until(lambda d:d.execute_script("""
             const state=document.documentElement.dataset;
+            if (state.failure) throw Error(state.failure);
             return state.ready === 'yes' && !!state.restored &&
                 [...document.images].every(img=>img.complete && img.naturalWidth===1280);
         """))
