@@ -1,7 +1,7 @@
 """Windows CI only. Exercise the installed Gecko tree, not a WebDriver copy.
 
 Use several loopback sites so site isolation stays on. Compare the same profile
-path and launch command, with an independent warmed profile per condition.
+path and launch command, with a fresh copy of one warmed profile per measured cache trial.
 """
 import argparse
 from contextlib import ExitStack
@@ -229,7 +229,7 @@ def exercise(driver, hwnd, urls, args):
     WebDriverWait(driver, 4, poll_frequency=.08).until(lambda _:logo(hwnd))
     closed = measure(3)
     row = dict(idleMiB=one[0], idleCpu=one[1], loadMs=load_ms, loadSecCPU=load_cpu,
-               openMiB=ram, earlyMiB=early[0], earlyCpu=early[1], lateMiB=late[0],
+               openMiB=ram, earlyMiB=early[0], earlyCpu=early[1], lateMiB=late[0], addedMiB=late[0]-one[0],
                lateCpu=late[1], processes=late[2], returnMs=median(latency),
                firstPassMs=median(latency[:args.tabs]), switchSecCPU=switch_cpu,
                switchedMiB=switch_ram, closedMiB=closed[0])
@@ -302,23 +302,33 @@ def compare(expected, urls, args):
         print('CONFIG', variants, orders, len(urls), args.tabs, args.seconds, flush=True)
         for i,arm in enumerate(warm + ''.join(orders)):
             path = profile.with_name('ram-'+arm)
-            path.rename(profile)
+            measured = i >= len(warm)
+            clone = args.compare_tasks and measured
+            if clone:
+                # Reuse A's post-warmup state byte-for-byte, including the probe token.
+                # Only delete the disposable copy after the browser has exited.
+                shutil.copytree(profile.with_name('ram-A'), profile)
+            else:
+                path.rename(profile)
             try:
                 if args.compare_tasks:
                     installed.write_bytes(configs[arm])
                 row = run(port, urls, args)
                 if args.compare_tasks:
                     assert installed.read_bytes() == configs[arm]
-                assert f'user_pref("firerust.test.ram", "{arm}");'.encode() in prefs.read_bytes()
+                marker = 'A' if clone else arm
+                assert f'user_pref("firerust.test.ram", "{marker}");'.encode() in prefs.read_bytes()
             except BaseException:
                 kill_runtime()
                 raise
             finally:
                 if not snapshot()[1]:
-                    profile.rename(path)
+                    if clone:
+                        shutil.rmtree(profile)
+                    else:
+                        profile.rename(path)
             assert sha256(app/'FireRust.exe') == exe
             verify_runtime(expected, f'after launch {i+1}')
-            measured = i >= len(warm)
             if measured:
                 rows[arm].append(row)
             print('RESULT' if measured else 'WARMUP',arm,json.dumps(row),flush=True)
@@ -327,7 +337,7 @@ def compare(expected, urls, args):
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
         if args.compare_tasks and 'C' in rows:
-            for key in ('lateMiB', 'privateResidentMiB', 'returnMs', 'switchSecCPU', 'repeatDownloads'):
+            for key in ('lateMiB', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
                 pairs = list(zip(rows['B'], rows['C']))
                 if all(key in b and key in c for b,c in pairs):
                     delta = [c[key]-b[key] for b,c in pairs]
