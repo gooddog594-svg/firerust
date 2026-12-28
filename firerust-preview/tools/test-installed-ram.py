@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import socket
 from statistics import median
@@ -374,6 +375,15 @@ def report_cache_pairs(rows):
                 print('INCOMPLETE', arm, 'vs B', key, available, 'of', len(pairs))
 
 
+def verify_no_cache_override(folder):
+    """Ensure the disposable profile does not shadow the installed cache default."""
+    key = re.compile(rb'\buser_pref\s*\(\s*"image\.cache\.size"\s*,')
+    for name in ('prefs.js', 'user.js'):
+        path = folder / name
+        if path.exists():
+            assert not key.search(path.read_bytes()), f'Cache override in {name}'
+
+
 def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
@@ -437,9 +447,11 @@ def compare(expected, urls, args):
             try:
                 if args.compare_tasks:
                     installed.write_bytes(configs[arm])
+                    verify_no_cache_override(profile)
                 row = run(port, urls, args)
                 if args.compare_tasks:
                     assert installed.read_bytes() == configs[arm]
+                    verify_no_cache_override(profile)
                 marker = seed_arm if clone else arm
                 assert f'user_pref("firerust.test.ram", "{marker}");'.encode() in prefs.read_bytes()
             except BaseException:
