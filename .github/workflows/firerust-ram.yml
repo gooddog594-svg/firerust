@@ -15,22 +15,22 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { tabs: 6, seconds: 16, limit: 25, order: '', mode: '--mixed' }
-          - { tabs: 8, seconds: 16, limit: 26, order: '--reverse', mode: '' }
-          - { tabs: 6, seconds: 16, limit: 25, order: '--reverse', mode: '--mixed' }
+          - { tabs: 6, seconds: 16, limit: 25, order: '', mode: '--gallery --mixed' }
+          - { tabs: 8, seconds: 16, limit: 26, order: '--reverse', mode: '--gallery' }
+          - { tabs: 6, seconds: 16, limit: 22, order: '--reverse', mode: '--text-only' }
     timeout-minutes: ${{ matrix.limit }}
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(${{ matrix.limit }} + 0.1) -ge [DateTimeOffset]'2026-12-28T04:18:20Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(${{ matrix.limit }} + 0.1) -ge [DateTimeOffset]'2026-12-28T17:50:20Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
           if ($LASTEXITCODE -or ($busy | Where-Object { $_ -ne $env:GITHUB_RUN_ID })) { throw 'Other CI active or unavailable' }
-          gh release download v0.18.7-preview.1 -R $env:GITHUB_REPOSITORY -p FireRust-Setup-x64.exe -D candidate
-          if ($LASTEXITCODE -or (Get-FileHash candidate\FireRust-Setup-x64.exe).Hash -ne '6e02e7b7ef9ebc8af257d9fc96f180d36a3e6e89ae412686237048895258cc91') { throw 'Candidate mismatch' }
+          gh run download 52335784007 -R $env:GITHUB_REPOSITORY -n windows-x64 -D candidate
+          if ($LASTEXITCODE -or (Get-FileHash candidate\FireRust-Setup-x64.exe).Hash -ne '90a52fbef2f8f1e822a01eb07c7d42defecd65bd870d5b8f7f707c873662ee69') { throw 'Candidate mismatch' }
           foreach ($script in 'start','idle','ram') {
             $test = gh api "repos/$env:GITHUB_REPOSITORY/contents/firerust-preview/tools/test-installed-$script.py?ref=$env:GITHUB_SHA" --jq .content | Out-String
             if ($LASTEXITCODE) { throw 'Test unavailable' }
@@ -51,10 +51,15 @@ jobs:
           $second = Start-Process .\candidate\FireRust-Setup-x64.exe -ArgumentList '/TASKS=memorysaver /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($second.ExitCode -or (Get-FileHash "$profile\prefs.js").Hash -ne $profileHash) { throw 'Upgrade changed profile' }
           Copy-Item -LiteralPath $file -Destination B.js
+          $third = Start-Process .\candidate\FireRust-Setup-x64.exe -ArgumentList '/TASKS=memorysaver,memorysaver\extra /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($third.ExitCode -or (Get-FileHash "$profile\prefs.js").Hash -ne $profileHash) { throw 'Extra mode changed profile' }
+          Copy-Item -LiteralPath $file -Destination C.js
+          $restore = Start-Process .\candidate\FireRust-Setup-x64.exe -ArgumentList '/TASKS=memorysaver /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($restore.ExitCode -or (Get-FileHash "$profile\prefs.js").Hash -ne $profileHash -or (Get-FileHash $file).Hash -ne (Get-FileHash B.js).Hash) { throw '5 MiB restore failed' }
           $env:FIRERUST_BENCH_HASHES = $original
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependency failure' }
           $variants = '{"A":{},"B":{},"C":{}}'
-          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --gallery --rest 22 ${{ matrix.mode }} --scroll --cache-mib 2.5 ${{ matrix.order }} --cache-html --compare-tasks
+          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --rest 22 ${{ matrix.mode }} --scroll --cache-mib 2.5 ${{ matrix.order }} --cache-html --compare-tasks --packaged-cache
           if ($LASTEXITCODE) { throw 'RAM test failed' }
           if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
