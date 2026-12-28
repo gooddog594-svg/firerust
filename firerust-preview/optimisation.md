@@ -355,3 +355,20 @@ Installed 0.18.7, same warmed seed per job, six balanced blocks. Median paired c
 
 - The initial six-feed warmup failed image readiness after Back. Replaced title-only waiting with explicit page readiness and decoded image checks. Both six-feed repeats passed. Back followed the image revisit step and reloaded the page in all measured launches, including the [four-launch same-site control](https://github.com/gooddog594-svg/firerust/actions/runs/52143921244). No page restoration speed claim.
 - Keep 5 MiB optional. At 2 MiB cacheable idle CPU rose by 0.13 percentage points in paired medians and load CPU rose 0.25 s. At 3 MiB little remained after 18 s. The idle windows differ. Next compare 2 and 3 MiB at six feeds with identical 30 s idle and multiple resident samples.
+
+### 27–28 Dec 2026 — equal idle intervals on installed 0.18.7
+
+[Windows gallery trials](https://github.com/gooddog594-svg/firerust/actions/runs/52182436717) used cloned warmed 5 MiB profiles and six launch orders per job. Same installed runtime, 16 s before switching, then 30 s with one feed visible. Sampled unique resident memory every 6 s. Paired median changes vs 5 MiB below. Negative values mean less memory or CPU.
+
+| Feeds | Cache MiB | Resident MiB after switches | At 12 s | At 30 s | Load CPU s | Switch CPU s |
+|---|---:|---:|---:|---:|---:|---:|
+| 6 | 3 | -49.1 | -45.9 | -30.3 | +0.273 | +0.016 |
+| 6 reversed | 3 | -27.0 | -40.1 | -29.0 | +0.141 | -0.227 |
+| 8 | 3 | -68.0 | -38.2 | -28.3 | +0.234 | -0.203 |
+| 6 | 2 | -71.9 | -52.2 | -34.4 | +0.016 | -0.039 |
+| 6 reversed | 2 | -47.9 | -48.3 | -32.0 | +0.523 | +0.070 |
+| 8 | 2 | -80.8 | -40.9 | -33.6 | +0.453 | -0.039 |
+
+- Both candidates lowered resident memory at 30 s in 18/18 blocks. Pooled median reductions were 29.2 and 33.2 MiB respectively. Private commit during the idle interval differed by less than 1 MiB in pooled medians. Loading cost an extra 0.211 and 0.391 CPU seconds. Keep 5 MiB optional. No default change.
+- [Initial same-site warmup](https://github.com/gooddog594-svg/firerust/actions/runs/52182023072) timed out after Back. The main comparison used about:blank. A [separate same-site link test](https://github.com/gooddog594-svg/firerust/actions/runs/52190709822) passed nine measured launches with 16 s rest, but both candidates were slower to switch in all three blocks. Back reloaded on all 63 measured launches. The original timeout cause remains unconfirmed.
+- Replayed all four successful jobs to verify paired reporting. Next test the 3 MiB candidate with mixed text and image sites and measure CPU across repeated scrolling and redraws.
