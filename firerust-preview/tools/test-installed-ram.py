@@ -399,7 +399,7 @@ def compare(expected, urls, args):
             # Vary only the cache size in a copy of the installed saver config.
             key = b'pref("image.cache.size", 5242880);'
             assert configs['B'].count(key) == 1
-            configs['C'] = configs['B'].replace(key, f'pref("image.cache.size", {args.cache_mib * 1048576});'.encode())
+            configs['C'] = configs['B'].replace(key, f'pref("image.cache.size", {int(args.cache_mib * 1048576)});'.encode())
             if args.trio:
                 assert args.cache_mib == 2
                 configs['A'] = configs['B'].replace(key, b'pref("image.cache.size", 3145728);')
@@ -492,7 +492,7 @@ if __name__ == '__main__':
     parser.add_argument('--reverse', action='store_true')
     parser.add_argument('--gallery', action='store_true')
     parser.add_argument('--compare-tasks', action='store_true')
-    parser.add_argument('--cache-mib', type=int, choices=(1, 2, 3, 4, 8), default=8)
+    parser.add_argument('--cache-mib', type=float, choices=(1, 2, 2.5, 3, 4, 8), default=8)
     parser.add_argument('--latin-square', action='store_true')
     parser.add_argument('--rest', type=int, choices=range(0, 61), default=0)
     parser.add_argument('--cache-html', action='store_true')
