@@ -1,0 +1,52 @@
+name: Publish verified FireRust 0.18.8
+on:
+  push:
+    branches: [windows-preview]
+    paths: ['.github/workflows/publish-0188.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: publish-firerust-0188
+jobs:
+  publish:
+    if: github.repository == 'gooddog594-svg/firerust'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.18.8-preview.1
+          commit=8ca3a08233387084b4af2169cb4eb415669975ad
+          sha=90a52fbef2f8f1e822a01eb07c7d42defecd65bd870d5b8f7f707c873662ee69
+          exe=FireRust-Setup-x64.exe
+          test "$(gh api "repos/$GH_REPO/actions/runs/52335784007" --jq '.head_sha + " " + .conclusion')" = "$commit success"
+          gh run download 52335784007 -n windows-x64 -D verified
+          cd verified
+          echo "$sha  $exe" | sha256sum -c -
+          grep -Fx "$sha  $exe" SHA256SUMS.txt
+          if gh release view "$tag" >/dev/null 2>&1; then exit 1; fi
+          test -z "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')"
+          cat > notes.md <<'NOTES'
+          Download **FireRust-Setup-x64.exe** for Windows x64. This preview installer is unsigned.
+
+          To enable the new **2.5 MiB image cache**, select **Use less memory for image-heavy tabs**, then select the 2.5 MiB option underneath. Leave the second box clear for 5 MiB. Leave both clear for standard settings.
+
+          In paired Windows tests against 5 MiB, the smaller cache saved about 11–21 MiB of resident RAM after idle on mixed and photo-heavy workloads. Active CPU time increased by 0.09–0.25 seconds per trial. Results depend on the pages you visit.
+
+          [Installer verification](https://github.com/gooddog594-svg/firerust/actions/runs/52335784007) passed launch, JavaScript, CSS, profile preservation, upgrade, and checksum checks. [RAM tests](https://github.com/gooddog594-svg/firerust/actions/runs/52212290211) used the same runtime with experimental cache settings.
+          NOTES
+          printf '\nInstaller SHA-256\n\n    %s\n' "$sha" >> notes.md
+          gh release create "$tag" "$exe" SHA256SUMS.txt --draft --prerelease --target "$commit" --title "FireRust 0.18.8 Preview 1 for Windows x64" --notes-file notes.md
+          gh release download "$tag" -D check -p "$exe" -p SHA256SUMS.txt
+          cmp "$exe" "check/$exe"
+          cmp SHA256SUMS.txt check/SHA256SUMS.txt
+          gh release edit "$tag" --draft=false --prerelease
+          gh release download "$tag" -D published -p "$exe" -p SHA256SUMS.txt
+          cd published
+          echo "$sha  $exe" | sha256sum -c -
+          grep -Fx "$sha  $exe" SHA256SUMS.txt
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '[.url,.isDraft,.isPrerelease,.assets[].name]'
