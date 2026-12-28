@@ -142,6 +142,7 @@ def add_idle_residency(row, seconds):
     """
     if seconds <= 0:
         return
+    row['restSeconds'] = seconds
     points = [(0, 'switchUSS')]
     points.extend((t, f'uss{t}') for t in (6, 12, 18, 24) if t < seconds)
     points.append((seconds, 'restUSS'))
