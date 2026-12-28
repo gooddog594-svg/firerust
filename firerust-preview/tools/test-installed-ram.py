@@ -53,7 +53,7 @@ window.feed = records.filter(x=>x.i%8===0);
 records.length=0;
 async function showFeed() {
   const first=document.images[0];
-  await first.decode();
+  if (first) await first.decode();
   if (location.search==='?gallery') {
     // A virtualised feed. Keep four DOM nodes and recycle them as the view moves.
     const slots=[first];
@@ -91,6 +91,8 @@ class Page(BaseHTTPRequestHandler):
             self.server.hits.append(self.path)
         elif self.path[1:].split('?')[0].isdigit():
             data, kind = HTML, 'text/html'
+            if self.path.endswith('?text'):
+                data = data.replace(b'<img src="/photo.jpg">', b'')
         else:
             self.send_error(404)
             return
@@ -172,7 +174,7 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
   const img=document.images[0];
   done([document.title,document.visibilityState,document.documentElement.dataset.token,
         document.querySelector('#entry').value,document.querySelector('#bar').offsetWidth,
-        img.complete && img.naturalWidth===1280,document.querySelectorAll('article').length,
+        (location.search==='?text' ? !img : !!img && img.complete && img.naturalWidth===1280),document.querySelectorAll('article').length,
         getComputedStyle(document.body).backgroundColor]);
 }));
 """
@@ -188,7 +190,8 @@ def exercise(driver, hwnd, urls, args):
     start_hits = len(hits)
     for n in range(args.tabs):
         driver.switch_to.new_window('tab')
-        driver.get(urls[n % len(urls)]+'/'+str(n)+('?gallery' if args.gallery else ''))
+        query = '?text' if args.mixed and n % 2 == 0 else ('?gallery' if args.gallery else '')
+        driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
         token = driver.execute_script("return document.documentElement.dataset.token")
         assert token
@@ -216,6 +219,35 @@ def exercise(driver, hwnd, urls, args):
     switch_ram, end_cpu = snapshot()
     switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
     extra = {"secondPassMs":median(latency[args.tabs:]), "slowestMs":max(latency)}
+    if args.scroll:
+        # Exercise visible scrolling on every tab. Keep the content's token and
+        # form state, and return to the top before the second idle interval.
+        scroll_cpu_start = snapshot()[1]
+        scroll_latency = []
+        for tab, n, token in tabs:
+            driver.switch_to.window(tab)
+            for position in (.25, .5, .75, 1., 0.):
+                start = time.perf_counter()
+                check = driver.execute_async_script("""
+                    const ratio=arguments[0], done=arguments[1];
+                    const max=document.documentElement.scrollHeight-innerHeight;
+                    const target=Math.round(max*ratio);
+                    window.scrollTo({top:target,behavior:'instant'});
+                    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+                        const element=document.documentElement;
+                        done([Math.abs(scrollY-target)<=2, max>0, element.dataset.token,
+                              document.querySelector('#entry').value, document.visibilityState]);
+                    }));
+                """, position)
+                scroll_latency.append(1000*(time.perf_counter()-start))
+                assert check == [True, True, token, f'saved-{n}', 'visible'], check
+            check = driver.execute_async_script(REPAINT)
+            assert check == [f'Loaded {n}', 'visible', token, f'saved-{n}', 160, True, 650,
+                             'rgb(12, 34, 56)'], check
+        scroll_ram, scroll_cpu_end = snapshot()
+        extra.update(scrollMs=median(scroll_latency), maxScrollMs=max(scroll_latency),
+                     scrollSecCPU=sum(max(0,v-scroll_cpu_start.get(k,0)) for k,v in scroll_cpu_end.items()),
+                     afterScrollMiB=scroll_ram)
     if args.rest:
         # Keep the last feed visible and the other tabs in the background.
         switched = unique_resident()
@@ -230,6 +262,8 @@ def exercise(driver, hwnd, urls, args):
         loaded = len(hits)
         revisit = []
         for tab, n, token in tabs:
+            if args.mixed and n % 2 == 0:
+                continue
             driver.switch_to.window(tab)
             start = time.perf_counter()
             ok = driver.execute_async_script("""
@@ -327,7 +361,7 @@ def report_cache_pairs(rows, trio):
                     'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS',
                     'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
-                    'revisitMs', 'repeatDownloads'):
+                    'revisitMs', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
             available = sum(key in b and key in candidate for b, candidate in pairs)
             if pairs and available == len(pairs):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
@@ -449,7 +483,11 @@ if __name__ == '__main__':
     parser.add_argument('--cache-html', action='store_true')
     parser.add_argument('--same-site', action='store_true')
     parser.add_argument('--trio', action='store_true')
+    parser.add_argument('--mixed', action='store_true')
+    parser.add_argument('--scroll', action='store_true')
     args = parser.parse_args()
+    if args.mixed:
+        assert args.gallery and args.tabs % 2 == 0
     if args.trio:
         assert args.compare_tasks and 'C' in json.loads(args.variants)
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
