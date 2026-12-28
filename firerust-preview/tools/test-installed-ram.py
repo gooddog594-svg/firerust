@@ -319,6 +319,21 @@ def run(driver_port, urls, args):
     return dict(paintMs=round(paint, 2), **row)
 
 
+def report_cache_pairs(rows, trio):
+    """Pair by launch block, excluding warmups and incomplete measurements."""
+    for arm in ('A', 'C') if trio else ('C',):
+        pairs = list(zip(rows['B'], rows[arm], strict=True))
+        for key in ('lateMiB', 'switchUSS', 'uss6', 'uss12', 'uss18', 'uss24',
+                    'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS',
+                    'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
+                    'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
+                    'revisitMs', 'repeatDownloads'):
+            if pairs and all(key in b and key in candidate for b, candidate in pairs):
+                delta = [candidate[key]-b[key] for b, candidate in pairs]
+                print(arm, 'minus B', key, round(median(delta), 4), 'lower in',
+                      sum(d < 0 for d in delta), 'of', len(delta))
+
+
 def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
@@ -406,11 +421,7 @@ def compare(expected, urls, args):
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
         if args.compare_tasks and 'C' in rows:
-            for key in ('lateMiB', 'switchUSS', 'uss6', 'uss12', 'uss18', 'uss24', 'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS', 'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs', 'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU', 'revisitMs', 'repeatDownloads'):
-                pairs = list(zip(rows['B'], rows['C']))
-                if all(key in b and key in c for b,c in pairs):
-                    delta = [c[key]-b[key] for b,c in pairs]
-                    print('C minus B', key, round(median(delta), 4), 'lower in', sum(d<0 for d in delta), 'of', len(delta))
+            report_cache_pairs(rows, args.trio)
     finally:
         if args.compare_tasks and not snapshot()[1]:
             installed.write_bytes(configs['B'])
