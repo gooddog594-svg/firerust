@@ -328,10 +328,13 @@ def report_cache_pairs(rows, trio):
                     'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
                     'revisitMs', 'repeatDownloads'):
-            if pairs and all(key in b and key in candidate for b, candidate in pairs):
+            available = sum(key in b and key in candidate for b, candidate in pairs)
+            if pairs and available == len(pairs):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
                 print(arm, 'minus B', key, round(median(delta), 4), 'lower in',
                       sum(d < 0 for d in delta), 'of', len(delta))
+            elif any(key in b or key in candidate for b, candidate in pairs):
+                print('INCOMPLETE', arm, 'vs B', key, available, 'of', len(pairs))
 
 
 def compare(expected, urls, args):
