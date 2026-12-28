@@ -27,7 +27,7 @@ jobs:
           gh run download 52335784007 -n windows-x64 -D verified
           cd verified
           echo "$sha  $exe" | sha256sum -c -
-          grep -Fx "$sha  $exe" SHA256SUMS.txt
+          tr -d '\r' < SHA256SUMS.txt | grep -Fx "$sha  $exe"
           if gh release view "$tag" >/dev/null 2>&1; then exit 1; fi
           test -z "$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')"
           cat > notes.md <<'NOTES'
@@ -48,5 +48,5 @@ jobs:
           gh release download "$tag" -D published -p "$exe" -p SHA256SUMS.txt
           cd published
           echo "$sha  $exe" | sha256sum -c -
-          grep -Fx "$sha  $exe" SHA256SUMS.txt
+          tr -d '\r' < SHA256SUMS.txt | grep -Fx "$sha  $exe"
           gh release view "$tag" --json url,isDraft,isPrerelease,assets --jq '[.url,.isDraft,.isPrerelease,.assets[].name]'
