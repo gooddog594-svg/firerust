@@ -191,7 +191,7 @@ def exercise(driver, hwnd, urls, args):
     start_hits = len(hits)
     for n in range(args.tabs):
         driver.switch_to.new_window('tab')
-        query = '?text' if args.mixed and n % 2 == 0 else ('?gallery' if args.gallery else '')
+        query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery' if args.gallery else '')
         driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
         token = driver.execute_script("return document.documentElement.dataset.token")
@@ -399,7 +399,13 @@ def compare(expected, urls, args):
             # Vary only the cache size in a copy of the installed saver config.
             key = b'pref("image.cache.size", 5242880);'
             assert configs['B'].count(key) == 1
-            configs['C'] = configs['B'].replace(key, f'pref("image.cache.size", {int(args.cache_mib * 1048576)});'.encode())
+            expected_c = configs['B'].replace(key, f'pref("image.cache.size", {int(args.cache_mib * 1048576)});'.encode())
+            if args.packaged_cache:
+                # C comes from a real installer task, not a synthesized pref.
+                configs['C'] = Path('C.js').read_bytes()
+                assert configs['C'] == expected_c, 'Packaged candidate differs from expected cache-only change'
+            else:
+                configs['C'] = expected_c
             if args.trio:
                 assert args.cache_mib == 2
                 configs['A'] = configs['B'].replace(key, b'pref("image.cache.size", 3145728);')
@@ -500,7 +506,13 @@ if __name__ == '__main__':
     parser.add_argument('--trio', action='store_true')
     parser.add_argument('--mixed', action='store_true')
     parser.add_argument('--scroll', action='store_true')
+    parser.add_argument('--packaged-cache', action='store_true')
+    parser.add_argument('--text-only', action='store_true')
     args = parser.parse_args()
+    if args.packaged_cache:
+        assert args.compare_tasks and not args.trio and 'C' in json.loads(args.variants)
+    if args.text_only:
+        assert not args.gallery and not args.mixed
     if args.mixed:
         assert args.gallery and args.tabs % 2 == 0
     if args.trio:
