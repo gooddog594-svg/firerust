@@ -12,14 +12,14 @@ concurrency:
 jobs:
   desktop:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
 
-          if ([DateTimeOffset]::UtcNow.AddMinutes(12.25) -ge [DateTimeOffset]'2026-12-26T18:01:30Z') { throw 'Outside verification window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(16.25) -ge [DateTimeOffset]'2026-12-28T17:50:20Z') { throw 'Outside verification window' }
           gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 2 --json status,conclusion,databaseId
           if ($LASTEXITCODE) { throw 'Cannot check installer workflow status' }
           $busy = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status!="completed") | .id'
@@ -55,6 +55,10 @@ jobs:
           $defaults = (Get-Content browser-defaults.js -Raw) -split '(?m)^// Runtime defaults only\.'
           if ($defaults.Count -ne 2) { throw 'Unexpected profile section boundary' }
           $defaults[0].TrimEnd() | Set-Content standard-defaults.js -Encoding utf8NoBOM
+          $sourceDefaults = [IO.File]::ReadAllText("$PWD\browser-defaults.js")
+          $key = 'pref("image.cache.size", 5242880);'
+          if ([regex]::Matches($sourceDefaults,[regex]::Escape($key)).Count -ne 1) { throw 'Unexpected image cache default' }
+          [IO.File]::WriteAllText("$PWD\aggressive-defaults.js",$sourceDefaults.Replace($key,'pref("image.cache.size", 2621440);'),[Text.UTF8Encoding]::new($false))
           $defaults[0].TrimEnd() -replace '(?m)^pref\(', 'user_pref(' | Set-Content prefs.js -Encoding utf8NoBOM
           rustc --test --edition=2021 --cfg installed_only -D warnings -o installed-profile-tests.exe portable-launcher.rs
           if ($LASTEXITCODE) { throw 'Profile test compilation failed' }
@@ -141,7 +145,7 @@ jobs:
           } finally {
             $env:LOCALAPPDATA = $savedLocal
           }
-          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp /DPreparedProfile=1 firerust.iss
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' /Qp /DPreparedProfile=1 /DExtraCacheDefaults=1 firerust.iss
           if ($LASTEXITCODE) { throw 'Inno Setup failed' }
       - name: Hash Windows installer
         shell: pwsh
@@ -190,6 +194,8 @@ jobs:
         run: |
           gh release download v0.18.3-preview.1 -R $env:GITHUB_REPOSITORY -D installed-control -p FireRust-Setup-x64.exe
           if ((Get-FileHash installed-control\FireRust-Setup-x64.exe).Hash -ne 'c59ff91406c636964a44431823d0393ed591082b4c4ddcdd1810b20f50d75cd6') { throw '0.18.3 control mismatch' }
+          gh release download v0.18.7-preview.1 -R $env:GITHUB_REPOSITORY -D old-saver -p FireRust-Setup-x64.exe
+          if ($LASTEXITCODE -or (Get-FileHash old-saver\FireRust-Setup-x64.exe).Hash -ne '6e02e7b7ef9ebc8af257d9fc96f180d36a3e6e89ae412686237048895258cc91') { throw '0.18.7 control mismatch' }
           gh release download v0.18.6-preview.1 -R $env:GITHUB_REPOSITORY -D latest -p FireRust-Setup-x64.exe
           if ($LASTEXITCODE -or (Get-FileHash latest\FireRust-Setup-x64.exe).Hash -ne '4291475c582465a4a292a4151a0962fabbdcc6b1ae59b4d809b12bc457dc3456') { throw '0.18.6 mismatch' }
           gh release download v0.18.5-preview.1 -R $env:GITHUB_REPOSITORY -D previous -p FireRust-Setup-x64.exe
@@ -214,7 +220,7 @@ jobs:
           $clean = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
           if ($clean.ExitCode -or (Test-Path "$app\FireRust.exe") -or !(Test-Path $prefs)) { throw 'Control uninstall failed' }
           Rename-Item -LiteralPath (Split-Path $prefs) -NewName profile-0186
-          $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/TASKS=memorysaver /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          $setup = Start-Process .\output\FireRust-Setup-x64.exe -ArgumentList '/TASKS=memorysaver,memorysaver\extra /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($setup.ExitCode -or !(Test-Path $prefs)) { throw 'Installation failed' }
           if ((Get-FileHash $prefs).Hash -ne (Get-FileHash installed-prefs.js).Hash) { throw 'Fresh profile differs from prepared defaults' }
           if ((Get-FileHash "$app\FireRust.exe").Hash -ne (Get-FileHash FireRust.exe).Hash) { throw 'Wrong installed launcher' }
@@ -223,7 +229,7 @@ jobs:
           }
           Write-Host "PASS identical 0.18.6 runtime, policies and artwork $verified"
           Write-Host 'PASS installed seed and specialized launcher hashes'
-          if ((Get-FileHash "$app\runtime\defaults\pref\firerust.js").Hash -ne (Get-FileHash browser-defaults.js).Hash) { throw 'Runtime defaults mismatch' }
+          if ((Get-FileHash "$app\runtime\defaults\pref\firerust.js").Hash -ne (Get-FileHash aggressive-defaults.js).Hash) { throw 'Runtime defaults mismatch' }
           $priorLocal = $env:LOCALAPPDATA
           try {
             $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'profile-error-test'
@@ -388,7 +394,7 @@ jobs:
                       return ["image.cache.size"].map(name => [Services.prefs.getIntPref(name, -1), Services.prefs.prefHasUserValue(name)]);
                   """)
                   print("Memory defaults and user overrides", defaults)
-                  assert defaults == [[5242880, False]]
+                  assert defaults == [[2621440, False]]
                   print("Resource settings", values)
                   assert values == [4096, 0, 10000, 30000, 1, 5000, 750, 10000, 8, 10, 15000]
                   driver.execute_script("window.gBrowser.selectedTab = window.gBrowser.addTrustedTab('about:addons');")
@@ -496,7 +502,7 @@ jobs:
           # Get the real stock stylesheet from the verified installer. Keep edits on both sides.
           $personal = "/* user style – © */" + [Environment]::NewLine
           [IO.File]::WriteAllText($stylePath, $personal)
-          foreach ($case in 'control','stock','blank','custom','legacy','previous','latest','standard','repeat') {
+          foreach ($case in 'control','stock','blank','custom','legacy','previous','latest','oldSaver','inheritSaver','extra','inheritExtra','standard','balanced','repeat') {
             if ($case -eq 'custom') {
               $edited = $priorRules.Replace('font: bold', 'font: normal')
               if ($edited -ceq $priorRules) { throw 'Invalid fixture' }
@@ -515,16 +521,20 @@ jobs:
             $installer = switch ($case) {
               'control' { '.\installed-control\FireRust-Setup-x64.exe' }
               'latest' { '.\latest\FireRust-Setup-x64.exe' }
+              'oldSaver' { '.\old-saver\FireRust-Setup-x64.exe' }
               'previous' { '.\previous\FireRust-Setup-x64.exe' }
               'stock' { '.\FireRust-Setup-x64.exe' }
               default { '.\output\FireRust-Setup-x64.exe' }
             }
             $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
             if ($case -eq 'standard') { $flags += ' /MERGETASKS=!memorysaver' }
-            if ($case -eq 'repeat') { $flags += ' /TASKS=memorysaver' }
+            if ($case -in 'oldSaver','balanced') { $flags += ' /TASKS=memorysaver' }
+            if ($case -in 'extra','repeat') { $flags += ' /TASKS=memorysaver,memorysaver\extra' }
             $upgrade = Start-Process $installer -ArgumentList $flags -Wait -PassThru
             if ($upgrade.ExitCode -or (Get-FileHash "$app\runtime\xul.dll").Hash -ne $runtimeHash) { throw 'Upgrade failed' }
             if ($case -eq 'standard' -and (Get-FileHash "$app\runtime\defaults\pref\firerust.js").Hash -ne (Get-FileHash standard-defaults.js).Hash) { throw 'Opt-out failed' }
+            if ($case -in 'oldSaver','inheritSaver','balanced' -and (Get-FileHash "$app\runtime\defaults\pref\firerust.js").Hash -ne (Get-FileHash browser-defaults.js).Hash) { throw '5 MiB choice mismatch' }
+            if ($case -in 'extra','inheritExtra','repeat' -and (Get-FileHash "$app\runtime\defaults\pref\firerust.js").Hash -ne (Get-FileHash aggressive-defaults.js).Hash) { throw '2.5 MiB choice mismatch' }
             $same = (Get-FileHash $installedPrefs).Hash -eq $before
             $actual = (Select-String -LiteralPath $installedPrefs -SimpleMatch 'user_pref("browser.startup.homepage",').Line.Split('"')[3]
             Write-Host "UPGRADE $case unchanged=$same homepage=$actual"
@@ -546,7 +556,7 @@ jobs:
               Write-Host "PASS $case user stylesheet and preferences"
             }
           }
-          if ((Get-FileHash "$app\runtime\defaults\pref\firerust.js").Hash -ne (Get-FileHash browser-defaults.js).Hash) { throw 'Upgrade defaults mismatch' }
+          if ((Get-FileHash "$app\runtime\defaults\pref\firerust.js").Hash -ne (Get-FileHash aggressive-defaults.js).Hash) { throw 'Upgrade defaults mismatch' }
           $preservedCSS = (Get-FileHash $stylePath).Hash
           $env:MOZ_HEADLESS = '1'
           $root = $app
