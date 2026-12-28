@@ -134,6 +134,25 @@ def sites(stack, count, gallery, cache_html=False):
     return urls
 
 
+def add_idle_residency(row, seconds):
+    """Estimate average unique resident MiB between nominal sample times.
+
+    Do not interpolate across missing process samples. Store a separate
+    coverage flag so even an entirely missing arm is visible in the report.
+    """
+    if seconds <= 0:
+        return
+    points = [(0, 'switchUSS')]
+    points.extend((t, f'uss{t}') for t in (6, 12, 18, 24) if t < seconds)
+    points.append((seconds, 'restUSS'))
+    row['idleSamplesComplete'] = int(all(k in row for _, k in points))
+    if not row['idleSamplesComplete']:
+        return
+    area = sum((end-start)*(row[k1]+row[k2])/2
+               for (start, k1), (end, k2) in zip(points, points[1:]))
+    row['meanRestUSS'] = area / seconds
+
+
 def measure(seconds, samples=None):
     start = time.perf_counter()
     _, previous = snapshot()
@@ -157,6 +176,8 @@ def measure(seconds, samples=None):
 def unique_resident():
     # Sum pages private to each process, avoiding double-counted shared DLLs.
     before = snapshot()[1]
+    if not before:
+        return None
     total = 0
     for pid, birth in before:
         try:
@@ -259,6 +280,7 @@ def exercise(driver, hwnd, urls, args):
             extra['switchUSS'] = switched
         if settled is not None:
             extra['restUSS'] = settled
+        add_idle_residency(extra, args.rest)
     if args.gallery:
         loaded = len(hits)
         revisit = []
@@ -362,7 +384,7 @@ def report_cache_pairs(rows):
     for arm in (a for a in rows if a != 'B'):
         pairs = list(zip(rows['B'], rows[arm], strict=True))
         for key in ('idleMiB', 'paintMs', 'lateMiB', 'closedMiB', 'switchUSS', 'uss6', 'uss12', 'uss18', 'uss24',
-                    'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS',
+                    'restMiB', 'restUSS', 'meanRestUSS', 'restCPU', 'backMs', 'backUSS',
                     'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
                     'activeSecCPU', 'revisitMs', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
@@ -371,7 +393,8 @@ def report_cache_pairs(rows):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
                 print(arm, 'minus B', key, round(median(delta), 4), 'lower in',
                       sum(d < 0 for d in delta), 'of', len(delta))
-            elif any(key in b or key in candidate for b, candidate in pairs):
+            elif (any(key in b or key in candidate for b, candidate in pairs)
+                  or (key == 'meanRestUSS' and any('idleSamplesComplete' in b for b, _ in pairs))):
                 print('INCOMPLETE', arm, 'vs B', key, available, 'of', len(pairs))
 
 
@@ -501,6 +524,10 @@ def compare(expected, urls, args):
         for arm, trials in rows.items():
             assert len(trials) == len(orders)
             keys = sorted(set.intersection(*(set(t) for t in trials)))
+            if 'idleSamplesComplete' in keys:
+                keys.remove('idleSamplesComplete')
+                complete = sum(t['idleSamplesComplete'] for t in trials)
+                print('Idle USS coverage', arm, complete, 'of', len(trials))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
         if args.compare_tasks:
             report_cache_pairs(rows)
