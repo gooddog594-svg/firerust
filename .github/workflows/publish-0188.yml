@@ -40,7 +40,9 @@ jobs:
           [Installer verification](https://github.com/gooddog594-svg/firerust/actions/runs/52335784007) passed launch, JavaScript, CSS, profile preservation, upgrade, and checksum checks. [RAM tests](https://github.com/gooddog594-svg/firerust/actions/runs/52212290211) used the same runtime with experimental cache settings.
           NOTES
           printf '\nInstaller SHA-256\n\n    %s\n' "$sha" >> notes.md
-          gh release create "$tag" "$exe" SHA256SUMS.txt --draft --prerelease --target "$commit" --title "FireRust 0.18.8 Preview 1 for Windows x64" --notes-file notes.md
+          gh api "repos/$GH_REPO/compare/$commit...$GITHUB_SHA" > ../diff.json
+          jq -e '.status == "ahead" and (.files|length < 300) and all(.files[]; .filename == ".github/workflows/publish-0188.yml" or .filename == ".github/workflows/firerust-ram.yml" or .filename == "firerust-preview/tools/test-installed-ram.py" or .filename == "firerust-preview/optimisation.md" or .filename == "firerust-preview/README.md")' ../diff.json
+          gh release create "$tag" "$exe" SHA256SUMS.txt --draft --prerelease --target "$GITHUB_SHA" --title "FireRust 0.18.8 Preview 1 for Windows x64" --notes-file notes.md
           gh release download "$tag" -D check -p "$exe" -p SHA256SUMS.txt
           cmp "$exe" "check/$exe"
           cmp SHA256SUMS.txt check/SHA256SUMS.txt
