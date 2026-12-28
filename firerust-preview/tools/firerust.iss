@@ -1,7 +1,11 @@
 [Setup]
 AppId=FireRust.Desktop
 AppName=FireRust
+#ifdef ExtraCacheDefaults
+AppVersion=0.18.8
+#else
 AppVersion=0.18.7
+#endif
 DefaultDirName={localappdata}\Programs\FireRust
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -14,7 +18,10 @@ WizardStyle=modern
 DisableProgramGroupPage=yes
 
 [Tasks]
-Name: "memorysaver"; Description: "Use less memory for image-heavy tabs (may use more CPU when switching tabs)"; Flags: unchecked
+Name: "memorysaver"; Description: "Use less memory for image-heavy tabs (5 MiB cache; may use more CPU)"; Flags: unchecked checkablealone
+#ifdef ExtraCacheDefaults
+Name: "memorysaver\extra"; Description: "Use a 2.5 MiB cache (may use more CPU and reload more slowly)"; Flags: unchecked dontinheritcheck
+#endif
 
 [Files]
 Source: "policies.json"; DestDir: "{app}\runtime\distribution"; Flags: ignoreversion
@@ -29,7 +36,12 @@ Source: "userChrome.css"; DestDir: "{localappdata}\FireRust\profile\chrome"; Fla
 Source: "FireRust.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "core\*"; DestDir: "{app}\runtime"; Excludes: "onnxruntime.dll,mozinference.dll"; Flags: recursesubdirs ignoreversion createallsubdirs
 Source: "standard-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion; Tasks: not memorysaver
+#ifdef ExtraCacheDefaults
+Source: "browser-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion; Tasks: memorysaver and not memorysaver\extra
+Source: "aggressive-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion; Tasks: memorysaver\extra
+#else
 Source: "browser-defaults.js"; DestDir: "{app}\runtime\defaults\pref"; DestName: "firerust.js"; Flags: ignoreversion; Tasks: memorysaver
+#endif
 #ifdef PreparedProfile
 Source: "installed-prefs.js"; DestName: "prefs.js"; DestDir: "{localappdata}\FireRust\profile"; Flags: onlyifdoesntexist uninsneveruninstall
 #else
