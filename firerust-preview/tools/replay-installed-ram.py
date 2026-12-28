@@ -1,0 +1,90 @@
+"""Replay one completed three-arm installed RAM job with Python 3.10+.
+
+gh run view RUN_ID --job JOB_ID --log > job.log
+python replay-installed-ram.py --rest 22 job.log
+
+Use the job's --rest interval in seconds. Check installer hash, job success
+and arm definitions separately. No installer or browser is executed here.
+"""
+import argparse
+from itertools import permutations
+import json
+from math import isfinite
+from pathlib import Path
+import re
+from statistics import median
+
+
+def idle_mean(row, seconds):
+    if row.get('restSeconds', seconds) != seconds or row.get('idleSamplesComplete', 1) != 1:
+        raise ValueError('Incomplete samples or incorrect --rest')
+    # Piecewise linear integration over the nominal USS sampling grid.
+    times = [0, *(t for t in (6, 12, 18, 24) if t < seconds), seconds]
+    names = ['switchUSS', *(f'uss{t}' for t in times[1:-1]), 'restUSS']
+    if {k for k in row if re.fullmatch(r'uss\d+', k)} != set(names[1:-1]):
+        raise ValueError('Unexpected or missing sample. Check --rest.')
+    points = [row[k] for k in names]
+    if any(not isfinite(x) or x <= 0 for x in points):
+        raise ValueError('Invalid resident memory reading')
+    area = sum((times[i]-times[i-1])*(points[i]+points[i-1])/2
+               for i in range(1, len(times)))
+    mean = area / seconds
+    # CI rounds each reading and the independently computed mean to 4 places.
+    if 'meanRestUSS' in row and not (abs(row['meanRestUSS']-mean) <= 0.00011):
+        raise ValueError('Logged mean disagrees with samples')
+    return mean
+
+
+def read_blocks(lines, seconds):
+    trials = []
+    for line in lines:
+        match = re.search(r'\bRESULT\s+([ABC])\s+(\{.*\})\s*$', line)
+        if match:
+            arm, payload = match.groups()
+            row = json.loads(payload)
+            row['meanRestUSS'] = idle_mean(row, seconds)
+            trials.append((arm, row))
+    orders = [''.join(a for a, _ in trials[i:i+3]) for i in range(0, len(trials), 3)]
+    if sorted(orders) != sorted(''.join(p) for p in permutations('ABC')):
+        raise ValueError('Need one job with all six distinct three-arm blocks')
+    return [dict(trials[i:i+3]) for i in range(0, 18, 3)]
+
+
+def compare(blocks, base):
+    if any('decodeReadyMs' in row and 'revisitSecCPU' not in row
+           for block in blocks for row in block.values()):
+        raise ValueError('Incomplete revisit CPU counters')
+    for arm in 'ABC':
+        if arm == base:
+            continue
+        for key in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs',
+                    'revisitMs', 'revisitSwitchMs', 'decodeReadyMs', 'frameWaitMs',
+                    'revisitSecCPU', 'repeatDownloads'):
+            if key not in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs') and not any(
+                    key in b[a] for b in blocks for a in (arm, base)):
+                continue
+            delta = [b[arm][key]-b[base][key] for b in blocks if key in b[arm] and key in b[base]]
+            if len(delta) != 6 or not all(map(isfinite, delta)):
+                raise ValueError(f'Incomplete or invalid {key} comparison')
+            # Sensitivity to dropping one block, not a confidence interval.
+            omitted = [median(delta[:i]+delta[i+1:]) for i in range(6)]
+            yield (arm, base, key, median(delta), sum(d < 0 for d in delta),
+                   min(omitted), max(omitted))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('log', type=Path)
+    parser.add_argument('--rest', type=int, required=True, choices=range(1, 61))
+    parser.add_argument('--base', choices='ABC', default='B')
+    args = parser.parse_args()
+    try:
+        data = args.log.read_bytes()
+        encoding = 'utf-16' if data.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'
+        blocks = read_blocks(data.decode(encoding).splitlines(), args.rest)
+        report = list(compare(blocks, args.base))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(str(exc))
+    print('arm base metric paired_median lower_of_6 omit_one_min omit_one_max')
+    for arm, base, key, change, lower, low, high in report:
+        print(arm, base, key, f'{change:.4f}', lower, f'{low:.4f}', f'{high:.4f}')
