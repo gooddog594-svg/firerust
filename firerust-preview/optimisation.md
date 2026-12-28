@@ -372,3 +372,18 @@ Installed 0.18.7, same warmed seed per job, six balanced blocks. Median paired c
 - Both candidates lowered resident memory at 30 s in 18/18 blocks. Pooled median reductions were 29.2 and 33.2 MiB respectively. Private commit during the idle interval differed by less than 1 MiB in pooled medians. Loading cost an extra 0.211 and 0.391 CPU seconds. Keep 5 MiB optional. No default change.
 - [Initial same-site warmup](https://github.com/gooddog594-svg/firerust/actions/runs/52182023072) timed out after Back. The main comparison used about:blank. A [separate same-site link test](https://github.com/gooddog594-svg/firerust/actions/runs/52190709822) passed nine measured launches with 16 s rest, but both candidates were slower to switch in all three blocks. Back reloaded on all 63 measured launches. The original timeout cause remains unconfirmed.
 - Replayed all four successful jobs to verify balanced positions and paired reporting. All 54 main trials returned every scheduled idle sample. One later 2 MiB reading after Back was missing in the first six-feed job. The reporter now flags incomplete comparisons and omits their deltas. Next test the 3 MiB candidate with mixed text and image sites and measure CPU across repeated scrolling and redraws.
+
+### 28 Dec 2026 — mixed text and image tabs with scrolling
+
+Installed 0.18.7 on the identical Windows x64 runtime. Half the pages have no images; half recycle 20 photos. Each launch scrolls every tab through five positions, returns to the top, checks page token, input state, images and CSS, then waits 22 seconds with one feed visible. Six balanced launch blocks per job with a shared warmed standard profile. All 72 measured launches and 12 warmups passed. No repeat slide downloads during explicit revisits.
+
+| Candidate and workload | Private commit after loading (MiB) | Private resident after idle (MiB) | Active CPU (s) | Back reload (ms) |
+|---|---:|---:|---:|---:|
+| [3 MiB, 6 tabs](https://github.com/gooddog594-svg/firerust/actions/runs/52199996690/job/161419357409) | -8.58 | -10.48 | +0.070 | +12.34 |
+| [3 MiB, 6 tabs reversed](https://github.com/gooddog594-svg/firerust/actions/runs/52199996690/job/161419357088) | -9.32 | -13.02 | -0.055 | +29.17 |
+| [3 MiB, 8 tabs](https://github.com/gooddog594-svg/firerust/actions/runs/52199996690/job/161419357373) | -10.22 | -16.95 | +0.383 | +7.43 |
+| [4 MiB, 6 tabs](https://github.com/gooddog594-svg/firerust/actions/runs/52207759653) | -0.49 | -9.03 | -0.180 | -18.74 |
+
+Paired medians against the existing optional 5 MiB cache; active CPU sums load, switch and scroll phases, excludes intentional idle, and may miss exited process CPU. After 22 s, 3 MiB saved a pooled median 13.41 MiB resident in 17/18 comparisons. Back reload latency rose in 15/18. Loading CPU rose by 0.227 s pooled. Keep 5 MiB optional rather than adopt 3 MiB. The 4 MiB candidate reduced active CPU in 4/6 blocks and first-pass return time in 6/6, but idle resident memory in only 4/6, and scrolling CPU rose in 5/6. No candidate promoted. Back was a reload in all measured runs.
+
+The benchmark now reports both standard and candidate paired differences against 5 MiB and sums active CPU for scrolling trials. Replayed logs locally to verify pairing and calculations. Next repeat 4 MiB in reverse order with the mixed workload, use longer repeated scrolling and include a text-only control. No installer or browser configuration change.
