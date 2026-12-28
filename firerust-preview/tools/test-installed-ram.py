@@ -384,6 +384,19 @@ def verify_no_cache_override(folder):
             assert not key.search(path.read_bytes()), f'Cache override in {name}'
 
 
+def expiry_line(ms):
+    return f'user_pref("image.mem.surfacecache.min_expiration_ms", {ms});'.encode()
+
+
+def change_expiry(path, ms):
+    assert ms in (10000, 15000, 20000)
+    data = path.read_bytes()
+    assert data.count(b'"image.mem.surfacecache.min_expiration_ms"') == 1
+    assert expiry_line(10000) in data.splitlines()
+    if ms != 10000:
+        path.write_bytes(data.replace(expiry_line(10000), expiry_line(ms), 1))
+
+
 def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
@@ -411,7 +424,8 @@ def compare(expected, urls, args):
                 configs['A'] = configs['B'].replace(key, b'pref("image.cache.size", 3145728);')
                 print('Cache MiB A=3 B=5 C=2')
             else:
-                print(f'Cache MiB A=standard B=5 C={args.cache_mib}')
+                if not args.expiry_trial:
+                    print(f'Cache MiB A=standard B=5 C={args.cache_mib}')
         else:
             orders = ['AB', 'BA']
     if args.latin_square:
@@ -419,7 +433,11 @@ def compare(expected, urls, args):
         orders = orders[:3]  # ABC, BCA, CAB. Each arm occupies each position once.
     if args.reverse:
         orders = [order[::-1] for order in orders]
-    seed_arm = 'B' if args.trio else 'A'
+    expiry = {'A': 15000, 'B': 10000, 'C': 20000} if args.expiry_trial else {}
+    if expiry:
+        assert args.packaged_cache and args.cache_mib == 2.5
+        print('Fixed 2.5 MiB compressed cache, decoded image minimum expiration (ms)', expiry)
+    seed_arm = 'B' if args.trio or expiry else 'A'
     warm = ''.join(reversed(orders[0]))
     rows = {arm: [] for arm in variants}
     assert not (profile/'user.js').exists() and not snapshot()[1]
@@ -452,11 +470,17 @@ def compare(expected, urls, args):
                 path.rename(profile)
             try:
                 if args.compare_tasks:
-                    installed.write_bytes(configs[arm])
+                    effective_config = configs['C'] if expiry else configs[arm]
+                    installed.write_bytes(effective_config)
+                    if expiry:
+                        # Only change disposable copies. Keep the seed identical across measured arms.
+                        change_expiry(prefs, expiry[arm])
                     verify_no_cache_override(profile)
                 row = run(port, urls, args)
                 if args.compare_tasks:
-                    assert installed.read_bytes() == configs[arm]
+                    assert installed.read_bytes() == effective_config
+                    if expiry:
+                        assert expiry_line(expiry[arm]) in prefs.read_bytes().splitlines()
                     verify_no_cache_override(profile)
                 marker = seed_arm if clone else arm
                 assert f'user_pref("firerust.test.ram", "{marker}");'.encode() in prefs.read_bytes()
@@ -506,6 +530,7 @@ if __name__ == '__main__':
     parser.add_argument('--trio', action='store_true')
     parser.add_argument('--mixed', action='store_true')
     parser.add_argument('--scroll', action='store_true')
+    parser.add_argument('--expiry-trial', action='store_true')
     parser.add_argument('--packaged-cache', action='store_true')
     parser.add_argument('--text-only', action='store_true')
     args = parser.parse_args()
