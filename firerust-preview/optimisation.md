@@ -399,3 +399,19 @@ The benchmark now reports both standard and candidate paired differences against
 | 8 gallery reversed | -20.28 | -20.98 | +0.086 | +27.57 |
 
 The smaller cache was explicitly requested. Keep standard and optional 5 MiB modes unchanged, and offer 2.5 MiB as an unchecked subtask of the memory saver, with a CPU/reload trade-off label. [Windows installer 0.18.8 verification](https://github.com/gooddog594-svg/firerust/actions/runs/52335784007) passed runtime preference 2,621,440 bytes without a profile override, JS/CSS, both installed launcher names, logo, extension and Google controls, all 14 profile-preserving upgrade cases, 0.18.7 saver selection inheritance, extra mode inheritance, opt-out, switching modes and downloaded installer SHA-256 `90a52fbef2f8f1e822a01eb07c7d42defecd65bd870d5b8f7f707c873662ee69`. CI artifact only. The canonical build generates the aggressive config from the existing 5 MiB file and enables it using the ExtraCacheDefaults build define; legacy builds without the define still compile with the original options. Next compare the three actual installer-generated files on mixed, gallery and text-only tabs.
+
+### 28 Dec 2026 — Installed 0.18.8 cache modes and surface expiry
+
+[Mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52337669091/job/161872576850) and [gallery and text](https://github.com/gooddog594-svg/firerust/actions/runs/52342020047) used the same [published installer](https://github.com/gooddog594-svg/firerust/releases/tag/v0.18.8-preview.1) bytes. Six balanced blocks per workload, 54 measured launches across standard, 5 and 2.5 MiB. Paired median differences below compare 2.5 minus 5 MiB. Mean USS estimates private resident RAM over 22 seconds from the post-scroll sample, 6, 12, 18 seconds and the endpoint, using trapezoidal integration.
+
+| Tabs | Mean USS (MiB) | End USS (MiB) | Idle CPU (pp of one core) | Back (ms) |
+|---|---:|---:|---:|---:|
+| 6 mixed | -14.70 | -11.18 | +0.071 | +15.02 |
+| 8 gallery | -30.31 | -17.09 | +0.675 | +28.59 |
+| 6 text | -1.18 | -0.54 | +0.355 | +5.18 |
+
+Keep 2.5 MiB optional. Mean USS fell in all six gallery pairs but Back was slower on median and text gains were small.
+
+[Expiry trial](https://github.com/gooddog594-svg/firerust/actions/runs/52349728637), 36 measured launches with 2.5 MiB fixed. Reject 15/20 s versus 10 s. Despite lower final USS, mean USS over 18 s rose by 16.95/13.51 MiB on six gallery tabs and 4.39/7.59 MiB on six mixed tabs. Mixed load, switch and scroll CPU rose by 0.234/0.477 s. No extra slide requests on revisit. No browser defaults changed.
+
+Mean USS was calculated offline on all 90 records. Missing-sample handling and new revisit timings were tested locally. Next run the mixed workload on Windows with separate tab switch, decode-ready and double-frame timings plus revisit CPU. Frame callbacks approximate rendering opportunity, not screen presentation.
