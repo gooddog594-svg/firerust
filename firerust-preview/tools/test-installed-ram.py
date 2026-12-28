@@ -202,6 +202,48 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
 """
 
 
+# Double rAF measures a frame opportunity, not physical screen presentation.
+REVISIT = """
+const done=arguments[0], img=document.images[0], start=performance.now();
+img.src='/slide0.jpg';
+img.decode().then(()=>{
+    const ready=performance.now();
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const frame=performance.now();
+        done([img.naturalWidth, document.documentElement.dataset.token,
+              document.visibilityState, ready-start, frame-ready]);
+    }));
+},()=>done(null));
+"""
+
+
+def measure_revisit(driver, tabs, mixed):
+    """Time the post-idle gallery phase separately from activeSecCPU."""
+    switches, elapsed, decodes, frames = [], [], [], []
+    before = snapshot()[1]
+    for tab, n, token in tabs:
+        if mixed and n % 2 == 0:
+            continue
+        start = time.perf_counter()
+        driver.switch_to.window(tab)
+        switched = time.perf_counter()
+        result = driver.execute_async_script(REVISIT)
+        elapsed.append(1000*(time.perf_counter()-switched))
+        switches.append(1000*(switched-start))
+        assert result and result[:3] == [1280, token, 'visible'], result
+        decode, frame = result[3:]
+        assert decode >= 0 and frame >= 0, result
+        decodes.append(decode)
+        frames.append(frame)
+    after = snapshot()[1]
+    metrics = dict(revisitMs=median(elapsed), revisitSwitchMs=median(switches),
+                   decodeReadyMs=median(decodes), frameWaitMs=median(frames))
+    # Exited processes lose CPU counters. Do not report an artificial saving.
+    if before and before.keys() == after.keys() and all(after[k] >= v for k, v in before.items()):
+        metrics['revisitSecCPU'] = sum(after[k]-v for k, v in before.items())
+    return metrics
+
+
 def exercise(driver, hwnd, urls, args):
     first = driver.current_window_handle
     assert driver.current_url == 'about:newtab' and logo(hwnd)
@@ -283,21 +325,8 @@ def exercise(driver, hwnd, urls, args):
         add_idle_residency(extra, args.rest)
     if args.gallery:
         loaded = len(hits)
-        revisit = []
-        for tab, n, token in tabs:
-            if args.mixed and n % 2 == 0:
-                continue
-            driver.switch_to.window(tab)
-            start = time.perf_counter()
-            ok = driver.execute_async_script("""
-                const done=arguments[0], img=document.images[0];
-                img.src='/slide0.jpg';
-                img.decode().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>
-                    done([img.naturalWidth,document.documentElement.dataset.token]))),()=>done(null));
-            """)
-            assert ok == [1280,token], ok
-            revisit.append(1000*(time.perf_counter()-start))
-        extra.update(revisitMs=median(revisit), downloads=loaded-start_hits,
+        extra.update(measure_revisit(driver, tabs, args.mixed))
+        extra.update(downloads=loaded-start_hits,
                      repeatDownloads=len(hits)-loaded)
     if args.rest:
         # Test Back after the image measurements, without counting reloads as cache hits.
@@ -387,13 +416,15 @@ def report_cache_pairs(rows):
                     'restMiB', 'restUSS', 'meanRestUSS', 'restCPU', 'backMs', 'backUSS',
                     'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
-                    'activeSecCPU', 'revisitMs', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
+                    'activeSecCPU', 'revisitMs', 'revisitSwitchMs', 'decodeReadyMs',
+                    'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
             available = sum(key in b and key in candidate for b, candidate in pairs)
             if pairs and available == len(pairs):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
                 print(arm, 'minus B', key, round(median(delta), 4), 'lower in',
                       sum(d < 0 for d in delta), 'of', len(delta))
             elif (any(key in b or key in candidate for b, candidate in pairs)
+                  or (key == 'revisitSecCPU' and any('decodeReadyMs' in b for b, _ in pairs))
                   or (key == 'meanRestUSS' and any('idleSamplesComplete' in b for b, _ in pairs))):
                 print('INCOMPLETE', arm, 'vs B', key, available, 'of', len(pairs))
 
