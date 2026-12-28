@@ -328,6 +328,9 @@ def exercise(driver, hwnd, urls, args):
                firstPassMs=median(latency[:args.tabs]), switchSecCPU=switch_cpu,
                switchedMiB=switch_ram, closedMiB=closed[0])
     row.update(extra)
+    if args.scroll:
+        # Includes tab activation in the scroll phase; excludes intentional idle.
+        row['activeSecCPU'] = load_cpu + switch_cpu + extra['scrollSecCPU']
     if resident is not None:
         row['privateResidentMiB'] = resident
     return {key:round(value, 4) for key,value in row.items()}
@@ -353,15 +356,15 @@ def run(driver_port, urls, args):
     return dict(paintMs=round(paint, 2), **row)
 
 
-def report_cache_pairs(rows, trio):
+def report_cache_pairs(rows):
     """Pair by launch block, excluding warmups and incomplete measurements."""
-    for arm in ('A', 'C') if trio else ('C',):
+    for arm in (a for a in rows if a != 'B'):
         pairs = list(zip(rows['B'], rows[arm], strict=True))
-        for key in ('lateMiB', 'switchUSS', 'uss6', 'uss12', 'uss18', 'uss24',
+        for key in ('idleMiB', 'paintMs', 'lateMiB', 'closedMiB', 'switchUSS', 'uss6', 'uss12', 'uss18', 'uss24',
                     'restMiB', 'restUSS', 'restCPU', 'backMs', 'backUSS',
                     'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
-                    'revisitMs', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
+                    'activeSecCPU', 'revisitMs', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
             available = sum(key in b and key in candidate for b, candidate in pairs)
             if pairs and available == len(pairs):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
@@ -457,8 +460,8 @@ def compare(expected, urls, args):
             assert len(trials) == len(orders)
             keys = sorted(set.intersection(*(set(t) for t in trials)))
             print('MEDIAN',arm,json.dumps({k:round(median(t[k] for t in trials),4) for k in keys}))
-        if args.compare_tasks and 'C' in rows:
-            report_cache_pairs(rows, args.trio)
+        if args.compare_tasks:
+            report_cache_pairs(rows)
     finally:
         if args.compare_tasks and not snapshot()[1]:
             installed.write_bytes(configs['B'])
