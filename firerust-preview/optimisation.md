@@ -438,3 +438,18 @@ Reject both. All 24 paired idle RAM differences favoured earlier expiry, but tab
 [Longer paired repeat](https://github.com/gooddog594-svg/firerust/actions/runs/52569347479), 24 measured launches. Against unchanged scaling, 1.25 reduced load, switch and scroll CPU combined with 48 seconds of post-scroll idle by 1.258 s (17.3%) on galleries and 0.531 s (8.9%) on mixed tabs. Paired average private resident memory fell 0.59 and 1.95 MiB. Gallery RAM changed sign when omitting one pair. All 24 had complete samples and zero repeat slide requests on explicit revisit.
 
 Do not adopt. The 320 and 480 px chart captures after timing differed more from a full JPEG decode with Lanczos resizing in every pair. Mean absolute RGB error rose by 1.79 and 2.94 levels out of 255. This synthetic comparison measures pixel differences, not perceived quality on real photos. Next compare nearby compressed cache sizes with normal scaling.
+
+### 29 Dec 2026 — Compressed image cache at standard JPEG quality
+
+[Windows cache trial](https://github.com/gooddog594-svg/firerust/actions/runs/52577052526) used the same installed 0.18.8 cache option, 36 measured launches across six balanced blocks per workload. The B arm uses the exact 2.5 MiB installer configuration. A and C vary only the compressed image limit. Paired median differences from B follow.
+
+| Six tabs | Cache | Mean private RAM over 18 s (MiB) | Active + 18 s idle CPU (s) | Back (ms) |
+|---|---:|---:|---:|---:|
+| Gallery | 1.75 MiB | -12.93 | -0.055 | -6.0 |
+| Mixed | 1.75 MiB | -6.30 | +0.125 | +36.7 |
+| Gallery | 2.75 MiB | +1.39 | -0.383 | -4.5 |
+| Mixed | 2.75 MiB | +1.15 | -0.070 | +37.1 |
+
+The smaller cache reduced mean private RAM in all 12 pairs but did not reliably lower CPU. The larger cache raised median RAM in both workloads. Thumbnail error scores were unchanged and all explicit revisits used zero repeat slide downloads. CPU totals include load, switch, scroll and measured post-scroll idle, excluding startup, revisits and Back. Replay the [archived measurements](benchmarks/2026-12-29) with `tools/replay-installed-ram.py` using `--rest 18` for cache jobs and `--rest 48` for the JPEG repeat.
+
+[Short ABBA repeat](https://github.com/gooddog594-svg/firerust/actions/runs/52584264318) on mixed tabs, two additional pairs, excluded from the table. At 1.75 MiB mean private RAM fell 8.05 MiB while active plus idle CPU increased 0.148 s. Both pairs showed this trade-off. Keep 2.5 MiB optional and standard scaling. Next isolate image eviction order under the existing limit with a mix of frequently revisited and one-off images, keeping image fidelity checks.
