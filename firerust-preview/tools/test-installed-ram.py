@@ -444,7 +444,7 @@ def expiry_line(ms):
 
 
 def change_expiry(path, ms):
-    assert ms in (10000, 15000, 20000)
+    assert ms in (5000, 7500, 10000, 15000, 20000)
     data = path.read_bytes()
     assert data.count(b'"image.mem.surfacecache.min_expiration_ms"') == 1
     assert expiry_line(10000) in data.splitlines()
@@ -489,6 +489,9 @@ def compare(expected, urls, args):
     if args.reverse:
         orders = [order[::-1] for order in orders]
     expiry = {'A': 15000, 'B': 10000, 'C': 20000} if args.expiry_trial else {}
+    if args.short_expiry:
+        assert args.expiry_trial
+        expiry = {'A': 5000, 'B': 10000, 'C': 7500}
     if expiry:
         assert args.packaged_cache and args.cache_mib == 2.5
         print('Fixed 2.5 MiB compressed cache, decoded image minimum expiration (ms)', expiry)
@@ -589,6 +592,7 @@ if __name__ == '__main__':
     parser.add_argument('--trio', action='store_true')
     parser.add_argument('--mixed', action='store_true')
     parser.add_argument('--scroll', action='store_true')
+    parser.add_argument('--short-expiry', action='store_true')
     parser.add_argument('--expiry-trial', action='store_true')
     parser.add_argument('--packaged-cache', action='store_true')
     parser.add_argument('--text-only', action='store_true')
