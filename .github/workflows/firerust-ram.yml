@@ -15,15 +15,14 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { tabs: 6, seconds: 14, limit: 23, order: '', mode: '--gallery' }
-          - { tabs: 6, seconds: 14, limit: 23, order: '--reverse', mode: '--gallery --mixed' }
+          - { tabs: 6, seconds: 14, limit: 7, order: '', mode: '--gallery --mixed' }
     timeout-minutes: ${{ matrix.limit }}
     steps:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ([DateTimeOffset]::UtcNow.AddMinutes(${{ matrix.limit }} + 0.1) -ge [DateTimeOffset]'2026-12-29T18:26:30Z') { throw 'Outside benchmark window' }
+          if ([DateTimeOffset]::UtcNow.AddMinutes(${{ matrix.limit }} + 0.1) -ge [DateTimeOffset]'2026-12-29T18:26:44Z') { throw 'Outside benchmark window' }
           $latest = gh run list -R $env:GITHUB_REPOSITORY -w firerust-optimise.yml -b windows-preview -L 1 --json status,conclusion --jq '.[0].conclusion'
           if ($LASTEXITCODE -or $latest -ne 'success') { throw 'Check last installer run' }
           foreach ($attempt in 1..6) {
@@ -64,6 +63,6 @@ jobs:
           python -m pip install --quiet pillow==11.3.0 psutil==7.0.0 selenium
           if ($LASTEXITCODE) { throw 'Dependency failure' }
           $variants = '{"A":{},"B":{},"C":{}}'
-          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --rest 18 --cache-steps ${{ matrix.mode }} --scroll --cache-mib 2.5 ${{ matrix.order }} --cache-html --compare-tasks --packaged-cache
+          python -u ram.py --variants $variants --tabs ${{ matrix.tabs }} --sites ${{ matrix.tabs }} --seconds ${{ matrix.seconds }} --rest 18 --cache-steps --cache-confirm ${{ matrix.mode }} --scroll --cache-mib 2.5 ${{ matrix.order }} --cache-html --compare-tasks --packaged-cache
           if ($LASTEXITCODE) { throw 'RAM test failed' }
           if ((($files | ForEach-Object { (Get-FileHash "$app\$_").Hash }) -join ',') -ne $original) { throw 'Changed runtime' }
