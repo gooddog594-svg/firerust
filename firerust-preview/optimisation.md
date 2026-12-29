@@ -417,3 +417,16 @@ Keep 2.5 MiB optional. Mean USS fell in all six gallery pairs but Back was slowe
 Mean USS was calculated offline on all 90 records. Missing-sample handling and new revisit timings were tested locally. Next run the mixed workload on Windows with separate tab switch, decode-ready and double-frame timings plus revisit CPU. Frame callbacks approximate rendering opportunity, not screen presentation.
 
 [Offline replay](tools/replay-installed-ram.py) reproduced all five jobs locally from their measured rows. Use one job log per invocation with `--rest 22` for cache modes or `--rest 18` for expiry. Removing one block at a time left gallery savings at 25.53–35.08 MiB and mixed savings at 12.01–17.38 MiB for 2.5 versus 5 MiB. These ranges describe sensitivity within the sample. Older logs need the correct duration supplied manually.
+
+### 29 Dec 2026 — Shorter decoded image lifetime
+
+[Windows trial](https://github.com/gooddog594-svg/firerust/actions/runs/52430285378) on installed 0.18.8 with 2.5 MiB selected. Six sites, six balanced three-way blocks per job, 36 measured launches, identical warmed profile seed per job. All samples complete, JS/CSS and retained state passed, no repeat image requests. Paired medians versus the released 10 s minimum.
+
+| Workload | Minimum | Mean USS over 18 s (MiB) | Active CPU (s) | Tab switch CPU (s, part of active) |
+|---|---:|---:|---:|---:|
+| Gallery | 5 s | -16.57 | +0.469 | +0.594 |
+| Gallery | 7.5 s | -18.51 | +0.648 | +0.695 |
+| Mixed | 5 s | -9.39 | +0.328 | +0.203 |
+| Mixed | 7.5 s | -10.78 | +0.336 | +0.242 |
+
+Reject both. All 24 paired idle RAM differences favoured earlier expiry, but tab switch CPU rose in 22 of 24 comparisons. Leaving any one block out kept median active CPU higher. Next isolate JPEG downscaling at 10 s on the same installed cache mode.
