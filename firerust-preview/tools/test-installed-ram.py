@@ -258,6 +258,12 @@ def exercise(driver, hwnd, urls, args):
         query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery' if args.gallery else '')
         driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
+        if args.jpeg_trial and query == '?gallery':
+            sizes = driver.execute_script("""
+                return [devicePixelRatio, ...Array.from(document.images,
+                    i => [i.naturalWidth,i.naturalHeight,i.offsetWidth,i.offsetHeight])];
+            """)
+            assert sizes == [1] + [[1280,800,480,300], [1280,800,320,200]]*2, sizes
         token = driver.execute_script("return document.documentElement.dataset.token")
         assert token
         tabs.append((driver.current_window_handle, n, token))
@@ -452,6 +458,23 @@ def change_expiry(path, ms):
         path.write_bytes(data.replace(expiry_line(10000), expiry_line(ms), 1))
 
 
+JPEG_KEY = b'"image.jpeg.dct-scaling.min-factor"'
+
+
+def jpeg_line(factor):
+    assert factor in ('1.25', '1.75')
+    return b'user_pref(' + JPEG_KEY + b', "' + factor.encode('ascii') + b'");'
+
+
+def configure_jpeg(path, factor):
+    # B is the unmodified warm seed. Never carry an override into another arm.
+    for file in (path, path.with_name('user.js')):
+        assert JPEG_KEY not in file.read_bytes()
+    if factor is not None:
+        with path.open('ab') as f:
+            f.write(b'\n' + jpeg_line(factor) + b'\n')
+
+
 def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
@@ -479,7 +502,7 @@ def compare(expected, urls, args):
                 configs['A'] = configs['B'].replace(key, b'pref("image.cache.size", 3145728);')
                 print('Cache MiB A=3 B=5 C=2')
             else:
-                if not args.expiry_trial:
+                if not args.expiry_trial and not args.jpeg_trial:
                     print(f'Cache MiB A=standard B=5 C={args.cache_mib}')
         else:
             orders = ['AB', 'BA']
@@ -495,7 +518,12 @@ def compare(expected, urls, args):
     if expiry:
         assert args.packaged_cache and args.cache_mib == 2.5
         print('Fixed 2.5 MiB compressed cache, decoded image minimum expiration (ms)', expiry)
-    seed_arm = 'B' if args.trio or expiry else 'A'
+    jpeg = {}
+    if args.jpeg_trial:
+        assert args.packaged_cache and args.cache_mib == 2.5 and args.gallery and not expiry
+        jpeg = {'A': '1.25', 'B': None, 'C': '1.75'}
+        print('2.5 MiB installed cache, JPEG min-factor (B unchanged)', jpeg)
+    seed_arm = 'B' if args.trio or expiry or jpeg else 'A'
     warm = ''.join(reversed(orders[0]))
     rows = {arm: [] for arm in variants}
     assert not (profile/'user.js').exists() and not snapshot()[1]
@@ -528,8 +556,11 @@ def compare(expected, urls, args):
                 path.rename(profile)
             try:
                 if args.compare_tasks:
-                    effective_config = configs['C'] if expiry else configs[arm]
+                    effective_config = configs['C'] if expiry or jpeg else configs[arm]
                     installed.write_bytes(effective_config)
+                    if jpeg:
+                        assert JPEG_KEY not in effective_config
+                        configure_jpeg(prefs, jpeg[arm])
                     if expiry:
                         # Only change disposable copies. Keep the seed identical across measured arms.
                         change_expiry(prefs, expiry[arm])
@@ -537,6 +568,11 @@ def compare(expected, urls, args):
                 row = run(port, urls, args)
                 if args.compare_tasks:
                     assert installed.read_bytes() == effective_config
+                    if jpeg:
+                        raw = prefs.read_bytes()
+                        assert raw.count(JPEG_KEY) == int(arm != 'B')
+                        if arm != 'B':
+                            assert jpeg_line(jpeg[arm]) in raw.splitlines()
                     if expiry:
                         assert expiry_line(expiry[arm]) in prefs.read_bytes().splitlines()
                     verify_no_cache_override(profile)
@@ -592,6 +628,7 @@ if __name__ == '__main__':
     parser.add_argument('--trio', action='store_true')
     parser.add_argument('--mixed', action='store_true')
     parser.add_argument('--scroll', action='store_true')
+    parser.add_argument('--jpeg-trial', action='store_true')
     parser.add_argument('--short-expiry', action='store_true')
     parser.add_argument('--expiry-trial', action='store_true')
     parser.add_argument('--packaged-cache', action='store_true')
@@ -606,6 +643,11 @@ if __name__ == '__main__':
     if args.trio:
         assert args.compare_tasks and 'C' in json.loads(args.variants)
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
+    if args.jpeg_trial:
+        # Two thumbnail sizes per gallery. Use the same fixture in all arms.
+        assert HTML.count(b'img{width:480px;height:300px}') == 1
+        HTML = HTML.replace(b'img{width:480px;height:300px}',
+                            b'img{width:480px;height:300px}img:nth-of-type(even){width:320px;height:200px}')
     with ExitStack() as stack:
         urls = sites(stack, args.sites, args.gallery, args.cache_html)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
