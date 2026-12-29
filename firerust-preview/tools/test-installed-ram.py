@@ -597,6 +597,11 @@ def compare(expected, urls, args):
         # C supplies the installed cache config. Compare only A and B.
         del variants['C']
         orders = ['AB','BA','BA','AB','AB','BA']
+    if args.cache_confirm:
+        assert args.cache_steps and not args.jpeg_pair and len(variants) == 3
+        del variants['C']
+        orders = ['AB', 'BA']
+        print('Short confirmation, two measured pairs only. Exclude from six-block replay.')
     if args.reverse:
         orders = [order[::-1] for order in orders]
     expiry = {'A': 15000, 'B': 10000, 'C': 20000} if args.expiry_trial else {}
@@ -717,6 +722,7 @@ if __name__ == '__main__':
     parser.add_argument('--trio', action='store_true')
     parser.add_argument('--mixed', action='store_true')
     parser.add_argument('--scroll', action='store_true')
+    parser.add_argument('--cache-confirm', action='store_true')
     parser.add_argument('--cache-steps', action='store_true')
     parser.add_argument('--jpeg-pair', action='store_true')
     parser.add_argument('--jpeg-trial', action='store_true')
