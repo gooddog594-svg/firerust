@@ -267,7 +267,7 @@ def exercise(driver, hwnd, urls, args):
         query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery' if args.gallery else '')
         driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
-        if args.jpeg_trial and query == '?gallery':
+        if (args.jpeg_trial or args.cache_steps) and query == '?gallery':
             sizes = driver.execute_script("""
                 return [devicePixelRatio, ...Array.from(document.images,
                     i => [i.naturalWidth,i.naturalHeight,i.offsetWidth,i.offsetHeight])];
@@ -467,7 +467,7 @@ def run(driver_port, urls, args):
         assert driver.capabilities['moz:processID'] == browser.pid
         driver.set_script_timeout(10)
         row = exercise(driver, hwnd, urls, args)
-        if args.jpeg_pair:
+        if args.jpeg_pair or args.cache_steps:
             original = driver.current_window_handle
             row.update({k:round(v, 4) for k,v in check_thumbnails(driver, urls[0]).items()})
             driver.switch_to.window(original)
@@ -542,6 +542,16 @@ def configure_jpeg(path, factor):
             f.write(b'\n' + jpeg_line(factor) + b'\n')
 
 
+def cache_steps(control):
+    """Straddle the encoded size of three and four fixture images."""
+    key = b'pref("image.cache.size", 2621440);'
+    assert control.count(key) == 1 and control.count(b'image.cache.size') == 1
+    assert JPEG_KEY not in control
+    return {'A': control.replace(key, b'pref("image.cache.size", 1835008);'),
+            'B': control,
+            'C': control.replace(key, b'pref("image.cache.size", 2883584);')}
+
+
 def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
@@ -552,7 +562,8 @@ def compare(expected, urls, args):
         assert b'image.cache.size' not in configs['A']
         assert b'pref("image.cache.size", 5242880);' in configs['B']
         installed = runtime/'defaults/pref/firerust.js'
-        assert configs['B'] == installed.read_bytes()
+        saved_config = installed.read_bytes()
+        assert configs['B'] == saved_config
         if 'C' in variants:
             # Vary only the cache size in a copy of the installed saver config.
             key = b'pref("image.cache.size", 5242880);'
@@ -564,7 +575,12 @@ def compare(expected, urls, args):
                 assert configs['C'] == expected_c, 'Packaged candidate differs from expected cache-only change'
             else:
                 configs['C'] = expected_c
-            if args.trio:
+            if args.cache_steps:
+                assert args.packaged_cache and args.cache_mib == 2.5 and args.gallery
+                assert not (args.trio or args.jpeg_trial or args.expiry_trial or args.latin_square)
+                configs = cache_steps(configs['C'])
+                print('Cache MiB A=1.75 B=2.5 installed C=2.75, default JPEG scaling')
+            elif args.trio:
                 assert args.cache_mib == 2
                 configs['A'] = configs['B'].replace(key, b'pref("image.cache.size", 3145728);')
                 print('Cache MiB A=3 B=5 C=2')
@@ -595,7 +611,7 @@ def compare(expected, urls, args):
         assert args.packaged_cache and args.cache_mib == 2.5 and args.gallery and not expiry
         jpeg = {'A': '1.25', 'B': None, 'C': '1.75'}
         print('2.5 MiB installed cache, JPEG min-factor (B unchanged)', jpeg)
-    seed_arm = 'B' if args.trio or expiry or jpeg else 'A'
+    seed_arm = 'B' if args.trio or expiry or jpeg or args.cache_steps else 'A'
     warm = ''.join(reversed(orders[0]))
     rows = {arm: [] for arm in variants}
     assert not (profile/'user.js').exists() and not snapshot()[1]
@@ -676,7 +692,8 @@ def compare(expected, urls, args):
             report_cache_pairs(rows)
     finally:
         if args.compare_tasks and not snapshot()[1]:
-            installed.write_bytes(configs['B'])
+            installed.write_bytes(saved_config)
+            assert installed.read_bytes() == saved_config
         if not profile.exists():
             original.rename(profile)
     assert prefs.read_bytes() == seed and not (profile/'user.js').exists()
@@ -700,6 +717,7 @@ if __name__ == '__main__':
     parser.add_argument('--trio', action='store_true')
     parser.add_argument('--mixed', action='store_true')
     parser.add_argument('--scroll', action='store_true')
+    parser.add_argument('--cache-steps', action='store_true')
     parser.add_argument('--jpeg-pair', action='store_true')
     parser.add_argument('--jpeg-trial', action='store_true')
     parser.add_argument('--short-expiry', action='store_true')
@@ -716,7 +734,7 @@ if __name__ == '__main__':
     if args.trio:
         assert args.compare_tasks and 'C' in json.loads(args.variants)
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
-    if args.jpeg_trial:
+    if args.jpeg_trial or args.cache_steps:
         # Two thumbnail sizes per gallery. Use the same fixture in all arms.
         assert HTML.count(b'img{width:480px;height:300px}') == 1
         HTML = HTML.replace(b'img{width:480px;height:300px}',
