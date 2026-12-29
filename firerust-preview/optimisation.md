@@ -430,3 +430,11 @@ Mean USS was calculated offline on all 90 records. Missing-sample handling and n
 | Mixed | 7.5 s | -10.78 | +0.336 | +0.242 |
 
 Reject both. All 24 paired idle RAM differences favoured earlier expiry, but tab switch CPU rose in 22 of 24 comparisons. Leaving any one block out kept median active CPU higher. Next isolate JPEG downscaling at 10 s on the same installed cache mode.
+
+### 29 Dec 2026 — JPEG scaling, CPU and rendered output
+
+[First screen](https://github.com/gooddog594-svg/firerust/actions/runs/52436079223) on installed 0.18.8, six balanced blocks each of six gallery and six mixed tabs, 2.5 MiB cache. JPEG minimum factor 1.25 reduced active CPU by 13.7% and 5.4% respectively, but gallery post-scroll idle CPU increased by 0.217 percentage points of one core. Factor 1.75 raised mixed mean USS by 1.84 MiB. [Replay inputs](benchmarks/2026-12-29) use `--rest 18`.
+
+[Longer paired repeat](https://github.com/gooddog594-svg/firerust/actions/runs/52569347479), 24 measured launches. Against unchanged scaling, 1.25 reduced load, switch and scroll CPU combined with 48 seconds of post-scroll idle by 1.258 s (17.3%) on galleries and 0.531 s (8.9%) on mixed tabs. Paired average private resident memory fell 0.59 and 1.95 MiB. Gallery RAM changed sign when omitting one pair. All 24 had complete samples and zero repeat slide requests on explicit revisit.
+
+Do not adopt. The 320 and 480 px chart captures after timing differed more from a full JPEG decode with Lanczos resizing in every pair. Mean absolute RGB error rose by 1.79 and 2.94 levels out of 255. This synthetic comparison measures pixel differences, not perceived quality on real photos. Next compare nearby compressed cache sizes with normal scaling.
