@@ -1,4 +1,4 @@
-"""Replay one completed three-arm installed RAM job with Python 3.10+.
+"""Replay one completed balanced installed RAM job with Python 3.10+.
 
 gh run view RUN_ID --job JOB_ID --log > job.log
 python replay-installed-ram.py --rest 22 job.log
@@ -19,7 +19,9 @@ def idle_mean(row, seconds):
     if row.get('restSeconds', seconds) != seconds or row.get('idleSamplesComplete', 1) != 1:
         raise ValueError('Incomplete samples or incorrect --rest')
     # Piecewise linear integration over the nominal USS sampling grid.
-    times = [0, *(t for t in (6, 12, 18, 24) if t < seconds), seconds]
+    # Historical jobs stopped taking intermediate samples after 24 seconds.
+    stop = seconds if 'restSecCPU' in row else min(25, seconds)
+    times = [0, *range(6, stop, 6), seconds]
     names = ['switchUSS', *(f'uss{t}' for t in times[1:-1]), 'restUSS']
     if {k for k in row if re.fullmatch(r'uss\d+', k)} != set(names[1:-1]):
         raise ValueError('Unexpected or missing sample. Check --rest.')
@@ -43,7 +45,20 @@ def read_blocks(lines, seconds):
             arm, payload = match.groups()
             row = json.loads(payload)
             row['meanRestUSS'] = idle_mean(row, seconds)
+            if 'restSecCPU' in row:
+                parts = [row['activeSecCPU'], row['restSecCPU']]
+                if seconds > 18:
+                    head, tail = row['first18SecCPU'], row['tailSecCPU']
+                    if not (head >= 0 and tail >= 0 and abs(head+tail-parts[1]) <= 0.00016):
+                        raise ValueError('Invalid split idle CPU counters')
+                if not (min(parts) >= 0 and abs(sum(parts)-row['activePlusRestSecCPU']) <= 0.00016):
+                    raise ValueError('Invalid active and idle CPU counters')
             trials.append((arm, row))
+    if len(trials) == 12 and all(a in 'AB' for a, _ in trials):
+        orders = [trials[i][0]+trials[i+1][0] for i in range(0, 12, 2)]
+        if sorted(orders) != ['AB']*3 + ['BA']*3:
+            raise ValueError('Need three pairs in each launch order')
+        return [dict(trials[i:i+2]) for i in range(0, 12, 2)]
     orders = [''.join(a for a, _ in trials[i:i+3]) for i in range(0, len(trials), 3)]
     if sorted(orders) != sorted(''.join(p) for p in permutations('ABC')):
         raise ValueError('Need one job with all six distinct three-arm blocks')
@@ -54,12 +69,15 @@ def compare(blocks, base):
     if any('decodeReadyMs' in row and 'revisitSecCPU' not in row
            for block in blocks for row in block.values()):
         raise ValueError('Incomplete revisit CPU counters')
-    for arm in 'ABC':
+    if base not in blocks[0]:
+        raise ValueError('Missing baseline arm')
+    for arm in sorted(blocks[0]):
         if arm == base:
             continue
         for key in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs',
                     'revisitMs', 'revisitSwitchMs', 'decodeReadyMs', 'frameWaitMs',
-                    'revisitSecCPU', 'repeatDownloads'):
+                    'revisitSecCPU', 'repeatDownloads', 'restSecCPU', 'activePlusRestSecCPU',
+                    'first18SecCPU', 'tailSecCPU', 'mae320', 'mae480', 'rms320', 'rms480'):
             if key not in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs') and not any(
                     key in b[a] for b in blocks for a in (arm, base)):
                 continue
