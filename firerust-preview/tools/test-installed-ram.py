@@ -4,6 +4,7 @@ Use several loopback sites so site isolation stays on. Compare the same profile
 path and launch command, with a fresh copy of one warmed profile per measured cache trial.
 """
 import argparse
+from functools import lru_cache
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -85,6 +86,8 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/next':
             data, kind = b'<!doctype html><title>Next</title>', 'text/html'
+        elif self.path == '/quality.jpg':
+            data, kind = quality_jpeg(), 'image/jpeg'
         elif self.path == '/photo.jpg':
             data, kind = self.server.photo, 'image/jpeg'
         elif self.path in self.server.slides:
@@ -144,7 +147,7 @@ def add_idle_residency(row, seconds):
         return
     row['restSeconds'] = seconds
     points = [(0, 'switchUSS')]
-    points.extend((t, f'uss{t}') for t in (6, 12, 18, 24) if t < seconds)
+    points.extend((t, f'uss{t}') for t in range(6, seconds, 6))
     points.append((seconds, 'restUSS'))
     row['idleSamplesComplete'] = int(all(k in row for _, k in points))
     if not row['idleSamplesComplete']:
@@ -164,13 +167,19 @@ def measure(seconds, samples=None):
         ram, cpu = snapshot()
         assert cpu, 'Gecko exited'
         used += sum(max(0, value-previous.get(key, 0)) for key, value in cpu.items())
+        if samples is not None and second == 18 and seconds > 18:
+            samples['first18SecCPU'] = used
         previous = cpu
         points.append((ram, len(cpu)))
-        if samples is not None and second in (6, 12, 18, 24) and second < seconds:
+        if samples is not None and second % 6 == 0 and second < seconds:
             uss = unique_resident()
             if uss is not None:
                 samples[f'uss{second}'] = uss
     elapsed = time.perf_counter()-start
+    if samples is not None:
+        samples['restSecCPU'] = used
+        if seconds > 18:
+            samples['tailSecCPU'] = used - samples['first18SecCPU']
     return median(x[0] for x in points), 100*used/elapsed, median(x[1] for x in points)
 
 
@@ -390,9 +399,62 @@ def exercise(driver, hwnd, urls, args):
     if args.scroll:
         # Includes tab activation in the scroll phase; excludes intentional idle.
         row['activeSecCPU'] = load_cpu + switch_cpu + extra['scrollSecCPU']
+    if 'activeSecCPU' in row and 'restSecCPU' in row:
+        row['activePlusRestSecCPU'] = row['activeSecCPU'] + row['restSecCPU']
     if resident is not None:
         row['privateResidentMiB'] = resident
     return {key:round(value, 4) for key,value in row.items()}
+
+
+def check_thumbnails(driver, url):
+    """Exercise a fixed edge/gradient fixture after all timed measurements."""
+    from PIL import ImageChops, ImageStat
+    ref = Image.open(BytesIO(quality_jpeg())).convert('RGB')
+    metrics = {}
+    driver.switch_to.new_window('tab')
+    driver.get(url + '/next')
+    for width in (320, 480):
+        height = width*5//8
+        dims = driver.execute_async_script("""
+            const [width, height, done] = arguments;
+            document.body.style.cssText='margin:0;overflow:hidden';
+            const image = new Image(width, height);
+            image.style.display = 'block';
+            document.body.replaceChildren(image);
+            image.src = '/quality.jpg';
+            image.decode().then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>
+                done([devicePixelRatio,image.naturalWidth,image.naturalHeight,
+                      image.offsetWidth,image.offsetHeight]))),()=>done(null));
+        """, width, height)
+        assert dims == [1, 1280, 800, width, height], dims
+        target = ref.resize((width, height), Image.Resampling.LANCZOS)
+        shot = Image.open(BytesIO(driver.get_screenshot_as_png())).convert('RGB')
+        assert shot.width >= width and shot.height >= height, shot.size
+        frame = shot.crop((0, 0, width, height))
+        error = ImageStat.Stat(ImageChops.difference(target, frame))
+        metrics[f'mae{width}'] = sum(error.mean)/3
+        metrics[f'rms{width}'] = (sum(x*x for x in error.rms)/3)**0.5
+        assert metrics[f'mae{width}'] < 25, 'Large display error'
+    driver.close()
+    return metrics
+
+
+@lru_cache(maxsize=1)
+def quality_jpeg():
+    from PIL import ImageDraw
+    chart = Image.new('RGB', (1280, 800), 'white')
+    draw = ImageDraw.Draw(chart)
+    for x in range(1280):
+        draw.line((x, 0, x, 399), (x//5, 200, 255-x//5))
+    for step in (2, 4, 8, 16):
+        left = {2:0, 4:320, 8:640, 16:960}[step]
+        for x in range(left, left+320, step):
+            draw.line((x, 400, x+20, 799), (15, 35, 55), step//2)
+    draw.ellipse((120, 30, 470, 370), fill=(240, 95, 15))
+    draw.polygon([(525, 360), (870, 45), (1160, 330)], fill=(18, 31, 60))
+    buf = BytesIO()
+    chart.save(buf, 'JPEG', quality=90)
+    return buf.getvalue()
 
 
 def run(driver_port, urls, args):
@@ -405,6 +467,10 @@ def run(driver_port, urls, args):
         assert driver.capabilities['moz:processID'] == browser.pid
         driver.set_script_timeout(10)
         row = exercise(driver, hwnd, urls, args)
+        if args.jpeg_pair:
+            original = driver.current_window_handle
+            row.update({k:round(v, 4) for k,v in check_thumbnails(driver, urls[0]).items()})
+            driver.switch_to.window(original)
     if browser.is_running():
         close(hwnd, browser)
     for _ in range(50):
@@ -423,7 +489,8 @@ def report_cache_pairs(rows):
                     'restMiB', 'restUSS', 'meanRestUSS', 'restCPU', 'backMs', 'backUSS',
                     'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
-                    'activeSecCPU', 'revisitMs', 'revisitSwitchMs', 'decodeReadyMs',
+                    'activeSecCPU', 'activePlusRestSecCPU', 'restSecCPU', 'first18SecCPU',
+                    'tailSecCPU', 'mae320', 'mae480', 'rms320', 'rms480', 'revisitMs', 'revisitSwitchMs', 'decodeReadyMs',
                     'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
             available = sum(key in b and key in candidate for b, candidate in pairs)
             if pairs and available == len(pairs):
@@ -509,6 +576,11 @@ def compare(expected, urls, args):
     if args.latin_square:
         assert len(variants) == 3
         orders = orders[:3]  # ABC, BCA, CAB. Each arm occupies each position once.
+    if args.jpeg_pair:
+        assert args.jpeg_trial and not args.latin_square and len(variants) == 3
+        # C supplies the installed cache config. Compare only A and B.
+        del variants['C']
+        orders = ['AB','BA','BA','AB','AB','BA']
     if args.reverse:
         orders = [order[::-1] for order in orders]
     expiry = {'A': 15000, 'B': 10000, 'C': 20000} if args.expiry_trial else {}
@@ -628,6 +700,7 @@ if __name__ == '__main__':
     parser.add_argument('--trio', action='store_true')
     parser.add_argument('--mixed', action='store_true')
     parser.add_argument('--scroll', action='store_true')
+    parser.add_argument('--jpeg-pair', action='store_true')
     parser.add_argument('--jpeg-trial', action='store_true')
     parser.add_argument('--short-expiry', action='store_true')
     parser.add_argument('--expiry-trial', action='store_true')
