@@ -56,7 +56,7 @@ records.length=0;
 async function showFeed() {
   const first=document.images[0];
   if (first) await first.decode();
-  if (location.search==='?gallery') {
+  if (location.search.startsWith('?gallery')) {
     // A virtualised feed. Keep four DOM nodes and recycle them as the view moves.
     const slots=[first];
     for(let k=1;k<4;k++) {
@@ -64,9 +64,12 @@ async function showFeed() {
       first.after(img);
       slots.push(img);
     }
-    for(let offset=0;offset<20;offset+=4) {
+    const sequence = location.search === '?gallery-eviction'
+      ? [0,1,2,3,4,5,6,7,0,1,8,9,10,11,12,13,0,1,14,15,16,17,18,19,0,1,2,3]
+      : Array.from({length:20}, (_,i)=>i);
+    for(let offset=0;offset<sequence.length;offset+=4) {
       await Promise.all(slots.map((img,k)=>{
-        img.src='/slide'+(offset+k)+'.jpg';
+        img.src='/slide'+sequence[offset+k]+'.jpg';
         return img.decode();
       }));
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -112,14 +115,15 @@ class Page(BaseHTTPRequestHandler):
         pass
 
 
-def sites(stack, count, gallery, cache_html=False):
+def sites(stack, count, gallery, cache_html=False, eviction=False):
     urls = []
     rng = random.Random(617)
     slides = {}
     if gallery:
         for i in range(20):
             buf = BytesIO()
-            Image.frombytes('RGB', (1280, 800), rng.randbytes(1280*800*3)).save(buf, 'JPEG', quality=78)
+            Image.frombytes('RGB', (1280, 800), rng.randbytes(1280*800*3)).save(
+                buf, 'JPEG', quality=(92 if i < 2 else 45 if i % 2 else 78) if eviction else 78)
             slides[f'/slide{i}.jpg'] = buf.getvalue()
         print('Gallery bytes per site',sum(map(len,slides.values())))
     for i in range(1, count+1):
@@ -264,10 +268,10 @@ def exercise(driver, hwnd, urls, args):
     start_hits = len(hits)
     for n in range(args.tabs):
         driver.switch_to.new_window('tab')
-        query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery' if args.gallery else '')
+        query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery-eviction' if args.eviction_trial else '?gallery' if args.gallery else '')
         driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
-        if (args.jpeg_trial or args.cache_steps) and query == '?gallery':
+        if (args.jpeg_trial or args.cache_steps or args.eviction_trial) and query.startswith('?gallery'):
             sizes = driver.execute_script("""
                 return [devicePixelRatio, ...Array.from(document.images,
                     i => [i.naturalWidth,i.naturalHeight,i.offsetWidth,i.offsetHeight])];
@@ -467,7 +471,7 @@ def run(driver_port, urls, args):
         assert driver.capabilities['moz:processID'] == browser.pid
         driver.set_script_timeout(10)
         row = exercise(driver, hwnd, urls, args)
-        if args.jpeg_pair or args.cache_steps:
+        if args.jpeg_pair or args.cache_steps or args.eviction_trial:
             original = driver.current_window_handle
             row.update({k:round(v, 4) for k,v in check_thumbnails(driver, urls[0]).items()})
             driver.switch_to.window(original)
@@ -491,7 +495,7 @@ def report_cache_pairs(rows):
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
                     'activeSecCPU', 'activePlusRestSecCPU', 'restSecCPU', 'first18SecCPU',
                     'tailSecCPU', 'mae320', 'mae480', 'rms320', 'rms480', 'revisitMs', 'revisitSwitchMs', 'decodeReadyMs',
-                    'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'repeatDownloads'):
+                    'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'downloads', 'repeatDownloads'):
             available = sum(key in b and key in candidate for b, candidate in pairs)
             if pairs and available == len(pairs):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
@@ -552,6 +556,15 @@ def cache_steps(control):
             'C': control.replace(key, b'pref("image.cache.size", 2883584);')}
 
 
+EVICTION_KEY = b'"image.cache.timeweight"'
+
+
+def eviction_config(control, weight):
+    assert EVICTION_KEY not in control and b'pref("image.cache.size", 2621440);' in control
+    assert weight in (500, 1000)
+    return control if weight == 500 else control + b'\npref(' + EVICTION_KEY + b', 1000);\n'
+
+
 def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
@@ -597,6 +610,13 @@ def compare(expected, urls, args):
         # C supplies the installed cache config. Compare only A and B.
         del variants['C']
         orders = ['AB','BA','BA','AB','AB','BA']
+    if args.eviction_trial:
+        assert args.packaged_cache and args.cache_mib == 2.5 and args.gallery
+        assert not (args.jpeg_trial or args.cache_steps or args.expiry_trial or args.latin_square)
+        configs = {arm: eviction_config(configs['C'], weight) for arm, weight in [('A', 1000), ('B', 500)]}
+        del variants['C']
+        orders = ['AB','BA','BA','AB','AB','BA']
+        print('Eviction timeweight A=1000 B=500 default; fixed installed 2.5 MiB')
     if args.cache_confirm:
         assert args.cache_steps and not args.jpeg_pair and len(variants) == 3
         del variants['C']
@@ -616,7 +636,7 @@ def compare(expected, urls, args):
         assert args.packaged_cache and args.cache_mib == 2.5 and args.gallery and not expiry
         jpeg = {'A': '1.25', 'B': None, 'C': '1.75'}
         print('2.5 MiB installed cache, JPEG min-factor (B unchanged)', jpeg)
-    seed_arm = 'B' if args.trio or expiry or jpeg or args.cache_steps else 'A'
+    seed_arm = 'B' if args.trio or expiry or jpeg or args.cache_steps or args.eviction_trial else 'A'
     warm = ''.join(reversed(orders[0]))
     rows = {arm: [] for arm in variants}
     assert not (profile/'user.js').exists() and not snapshot()[1]
@@ -658,6 +678,9 @@ def compare(expected, urls, args):
                         # Only change disposable copies. Keep the seed identical across measured arms.
                         change_expiry(prefs, expiry[arm])
                     verify_no_cache_override(profile)
+                    if args.eviction_trial:
+                        for name in ('prefs.js', 'user.js'):
+                            assert EVICTION_KEY not in (profile/name).read_bytes(), name
                 row = run(port, urls, args)
                 if args.compare_tasks:
                     assert installed.read_bytes() == effective_config
@@ -669,6 +692,9 @@ def compare(expected, urls, args):
                     if expiry:
                         assert expiry_line(expiry[arm]) in prefs.read_bytes().splitlines()
                     verify_no_cache_override(profile)
+                    if args.eviction_trial:
+                        for name in ('prefs.js', 'user.js'):
+                            assert EVICTION_KEY not in (profile/name).read_bytes(), name
                 marker = seed_arm if clone else arm
                 assert f'user_pref("firerust.test.ram", "{marker}");'.encode() in prefs.read_bytes()
             except BaseException:
@@ -730,6 +756,7 @@ if __name__ == '__main__':
     parser.add_argument('--expiry-trial', action='store_true')
     parser.add_argument('--packaged-cache', action='store_true')
     parser.add_argument('--text-only', action='store_true')
+    parser.add_argument('--eviction-trial', action='store_true')
     args = parser.parse_args()
     if args.packaged_cache:
         assert args.compare_tasks and not args.trio and 'C' in json.loads(args.variants)
@@ -740,12 +767,13 @@ if __name__ == '__main__':
     if args.trio:
         assert args.compare_tasks and 'C' in json.loads(args.variants)
     assert 1 <= args.sites <= args.tabs <= 16 and 10 <= args.seconds <= 90
-    if args.jpeg_trial or args.cache_steps:
+    if args.jpeg_trial or args.cache_steps or args.eviction_trial:
         # Two thumbnail sizes per gallery. Use the same fixture in all arms.
         assert HTML.count(b'img{width:480px;height:300px}') == 1
         HTML = HTML.replace(b'img{width:480px;height:300px}',
                             b'img{width:480px;height:300px}img:nth-of-type(even){width:320px;height:200px}')
     with ExitStack() as stack:
-        urls = sites(stack, args.sites, args.gallery, args.cache_html)
+        urls = sites(stack, args.sites, args.gallery, args.cache_html, args.eviction_trial)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
     print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
+
