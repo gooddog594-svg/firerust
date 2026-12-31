@@ -31,6 +31,13 @@ def idle_mean(row, seconds):
     area = sum((times[i]-times[i-1])*(points[i]+points[i-1])/2
                for i in range(1, len(times)))
     mean = area / seconds
+    if 'meanFirst30USS' in row or 'meanAfter30USS' in row:
+        if seconds <= 30 or 30 not in times:
+            raise ValueError('Unexpected split USS metrics')
+        head = sum((times[i]-times[i-1])*(points[i]+points[i-1])/2
+                   for i in range(1,len(times)) if times[i] <= 30)
+        if abs(row['meanFirst30USS']-head/30) > 0.00011 or abs(row['meanAfter30USS']-(area-head)/(seconds-30)) > 0.00011:
+            raise ValueError('Split USS means disagree with samples')
     # CI rounds each reading and the independently computed mean to 4 places.
     if 'meanRestUSS' in row and not (abs(row['meanRestUSS']-mean) <= 0.00011):
         raise ValueError('Logged mean disagrees with samples')
@@ -89,7 +96,7 @@ def compare(blocks, base, allow_incomplete=False):
                     'switchUSS', 'privateResidentMiB', 'returnMs', 'firstPassMs',
                     'slowestMs', 'loadSecCPU', 'switchSecCPU', 'scrollSecCPU',
                     'heapWorkMs', 'heapWorkMaxMs', 'downloads',
-                    'restParentUSS', 'restTabUSS', 'restOtherUSS'):
+                    'restParentUSS', 'restTabUSS', 'restOtherUSS', 'meanFirst30USS', 'meanAfter30USS'):
             if key not in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs') and not any(
                     key in b[a] for b in blocks for a in (arm, base)):
                 continue
@@ -175,6 +182,7 @@ if __name__ == '__main__':
     print('arm base metric paired_median lower_of_6 omit_one_min omit_one_max')
     for arm, base, key, change, lower, low, high in report:
         print(arm, base, key, f'{change:.4f}', lower, f'{low:.4f}', f'{high:.4f}')
+
 
 
 
