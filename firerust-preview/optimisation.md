@@ -753,3 +753,13 @@ Reject 24 MiB for now. Text end USS is consistently smaller, but active+rest CPU
 Reject nursery16 for general deployment. Its transient commit and USS savings repeated, but the resident RAM regression after 30 s also repeated and is attributable to the content process bucket (paired endpoint +11.05 MiB mixed, +5.36 MiB text). Mixed revisit +6.60 ms and switch CPU +0.094 s; text overall active+rest CPU nearly unchanged. Neither the 16 nor 24 nor 32 MiB nursery has established a sustained, regression-free gain. Raw rows saved in [benchmark archive](benchmarks/2026-12-31). Previously archived 14 jobs (168 measured rows, 593 paired metrics) were refetched from GitHub and replayed successfully; one incomplete optional mixed revisit CPU counter was explicitly omitted.
 
 **Fourth round launched 02:11** [Run 52884374523](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523) tests a dedicated Worker nursery cap of 16 MiB (source default 64 MiB) and low-frequency JS heap growth 120% (source default 150%), each against the unchanged 0.18.8 config on six mixed/text tabs with 30 s rest. Worker fixture verifies actual retained selection by messages on return and Back. CI queue clear before launch. No defaults changed.
+
+
+**Fourth round partial — 16 MiB dedicated Worker nursery.** Both jobs passed, Worker retained state verified across tab changes and Back, 24 measured rows and 89 deltas independently reproduced.
+
+| Workload | Mean 30 s USS (MiB) | End USS (MiB) | Late commit (MiB) | Active+rest CPU (s) | Scroll CPU (s) |
+|---|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523/job/163720668357) | -1.97 (4/6 lower) | +0.79 (1/6) | -0.04 | -0.070 | +0.336 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523/job/163720667996) | -1.51 (4/6 lower) | -3.77 (6/6) | +2.53 | +0.039 | +0.242 |
+
+Do not adopt. Small mean improvements but mixed endpoint higher, text Back +6.80 ms, and scroll CPU rose in five of six pairs in each workload. The text endpoint saving primarily appeared in the parent/helper buckets rather than content, so the result does not establish a general per-Worker saving. No image quality or request-count change. The two low-frequency growth trials are running.
