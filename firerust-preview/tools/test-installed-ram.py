@@ -27,7 +27,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 from desktop import (app, runtime, profile, prefs, snapshot, launch, close,
                      logo, focus, kill_runtime)
-from idle import sha256, verify_runtime, with_fixed_runtime
+from idle import sha256, verify_runtime, with_fixed_runtime, role
 
 HTML = b"""<!doctype html><meta charset=utf-8><title>Loading</title>
 <style>body{background:rgb(12, 34, 56);color:white;margin:0}
@@ -207,21 +207,30 @@ def measure(seconds, samples=None):
     return median(x[0] for x in points), 100*used/elapsed, median(x[1] for x in points)
 
 
-def unique_resident():
+def unique_resident(parent=None):
     # Sum pages private to each process, avoiding double-counted shared DLLs.
     before = snapshot()[1]
     if not before:
         return None
     total = 0
+    by_role = {'parent':0, 'tab':0, 'other':0}
     for pid, birth in before:
         try:
             proc = psutil.Process(pid)
             if proc.create_time() != birth:
                 return None
-            total += proc.memory_full_info().uss
+            uss = proc.memory_full_info().uss
+            total += uss
+            if parent is not None:
+                kind = role(proc, parent)
+                by_role[kind if kind in ('parent','tab') else 'other'] += uss
         except (psutil.NoSuchProcess, psutil.AccessDenied, AttributeError):
             return None
-    return total/1048576 if before.keys() == snapshot()[1].keys() else None
+    if before.keys() != snapshot()[1].keys():
+        return None
+    if parent is None:
+        return total/1048576
+    return total/1048576, {k:v/1048576 for k,v in by_role.items()}
 
 
 REPAINT = """
@@ -366,7 +375,12 @@ def exercise(driver, hwnd, urls, args):
         # Keep the last feed visible and the other tabs in the background.
         switched = unique_resident()
         rest = measure(args.rest, extra)
-        settled = unique_resident()
+        result = unique_resident(driver.capabilities['moz:processID'] if args.heap_trial else None)
+        settled = result
+        if args.heap_trial and result is not None:
+            settled, buckets = result
+            extra.update(restParentUSS=buckets['parent'], restTabUSS=buckets['tab'],
+                         restOtherUSS=buckets['other'])
         extra.update(restMiB=rest[0], restCPU=rest[1])
         if switched is not None:
             extra['switchUSS'] = switched
@@ -529,7 +543,8 @@ def report_cache_pairs(rows):
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
                     'activeSecCPU', 'activePlusRestSecCPU', 'restSecCPU', 'first18SecCPU',
                     'tailSecCPU', 'mae320', 'mae480', 'rms320', 'rms480', 'revisitMs', 'revisitSwitchMs', 'decodeReadyMs',
-                    'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'downloads', 'repeatDownloads', 'heapWorkMs', 'heapWorkMaxMs'):
+                    'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'downloads', 'repeatDownloads', 'heapWorkMs', 'heapWorkMaxMs',
+                    'restParentUSS', 'restTabUSS', 'restOtherUSS'):
             available = sum(key in b and key in candidate for b, candidate in pairs)
             if pairs and available == len(pairs):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
@@ -856,5 +871,6 @@ if __name__ == '__main__':
         urls = sites(stack, args.sites, args.gallery, args.cache_html, args.eviction_trial or args.surface_budget)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
     print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
+
 
 
