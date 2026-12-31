@@ -561,6 +561,122 @@ A minus B repeatDownloads 0.0 lower in 0 of 6
 PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime
 ```
 
-### RAM phase pending
-Workflow commit [26dfa06](https://github.com/gooddog594-svg/firerust/commit/26dfa06101614f31087c9071c8eb645dec25b230), 32 MiB decoded cap, 30 s rest, six mixed/eight gallery tabs. All checked CI active-status queries returned zero before launch. Parallel matrix of two chosen to fit remaining window. Run 52863359638: undefined
+### RAM phase launch record
+Workflow commit [26dfa06](https://github.com/gooddog594-svg/firerust/commit/26dfa06101614f31087c9071c8eb645dec25b230), 32 MiB decoded cap, 30 s rest, six mixed/eight gallery tabs. All checked CI active-status queries returned zero before launch. Parallel matrix of two chosen to fit remaining window. Run 52863359638: completed successfully (see closure below).
 No product defaults changed or release published.
+
+### Session closed — 31 Dec 2026 00:17 London
+
+RAM run [52863359638](https://github.com/gooddog594-svg/firerust/actions/runs/52863359638) completed successfully before cutoff. Verified installed 0.18.8, fixed 2.5 MiB compressed cache; A=32 MiB decoded cap, B=installed default. Six balanced pairs per job, 30 s rest. Full paired results below.
+
+[Mixed six tabs](https://github.com/gooddog594-svg/firerust/actions/runs/52863359638/job/163650235295)
+
+```text
+Decoded surface cap A=32 MiB B=installed default; fixed installed 2.5 MiB
+CONFIG {'A': {}, 'B': {}} ['AB', 'BA', 'BA', 'AB', 'AB', 'BA'] 6 6 14
+Idle USS coverage A 6 of 6
+MEDIAN A {"activePlusRestSecCPU": 4.3828, "activeSecCPU": 4.0391, "addedMiB": 125.3516, "afterScrollMiB": 589.1348, "backMs": 471.4788, "backRetained": 0.0, "backUSS": 385.8672, "closedMiB": 374.7676, "decodeReadyMs": 0.0, "downloads": 6.0, "earlyCpu": 1.7569, "earlyMiB": 599.8379, "first18SecCPU": 0.0859, "firstPassMs": 39.8299, "frameWaitMs": 19.5, "idleCpu": 1.5613, "idleMiB": 454.5684, "lateCpu": 0.5204, "lateMiB": 578.6055, "loadMs": 2393.1515, "loadSecCPU": 2.9609, "mae320": 0.0072, "mae480": 0.0122, "maxScrollMs": 62.4228, "meanRestUSS": 396.4635, "openMiB": 659.6368, "paintMs": 661.385, "privateResidentMiB": 401.2031, "processes": 13.0, "repeatDownloads": 0.0, "restCPU": 1.0415, "restMiB": 567.1904, "restSecCPU": 0.3125, "restSeconds": 30.0, "restUSS": 375.0156, "returnMs": 36.74, "revisitMs": 27.2829, "revisitSecCPU": 0.2422, "revisitSwitchMs": 20.6598, "rms320": 0.0849, "rms480": 0.1105, "scrollMs": 31.983, "scrollSecCPU": 0.5703, "secondPassMs": 38.8407, "slowestMs": 67.1246, "switchSecCPU": 0.3516, "switchUSS": 416.0762, "switchedMiB": 576.7285, "tailSecCPU": 0.2266, "uss12": 400.4472, "uss18": 392.7364, "uss24": 392.0312, "uss6": 401.8184}
+Idle USS coverage B 6 of 6
+MEDIAN B {"activePlusRestSecCPU": 4.2344, "activeSecCPU": 3.9766, "addedMiB": 125.3291, "afterScrollMiB": 589.9472, "backMs": 468.0542, "backRetained": 0.0, "backUSS": 385.7031, "closedMiB": 375.0273, "decodeReadyMs": 0.0, "downloads": 6.0, "earlyCpu": 1.7569, "earlyMiB": 600.9472, "first18SecCPU": 0.0938, "firstPassMs": 37.0648, "frameWaitMs": 27.5, "idleCpu": 2.3418, "idleMiB": 454.7735, "lateCpu": 0.5205, "lateMiB": 579.5371, "loadMs": 2256.822, "loadSecCPU": 3.125, "mae320": 0.0072, "mae480": 0.0122, "maxScrollMs": 62.4799, "meanRestUSS": 397.2971, "openMiB": 656.8164, "paintMs": 628.675, "privateResidentMiB": 407.2168, "processes": 13.0, "repeatDownloads": 0.0, "restCPU": 1.0415, "restMiB": 568.4111, "restSecCPU": 0.3125, "restSeconds": 30.0, "restUSS": 374.3086, "returnMs": 33.7359, "revisitMs": 36.1898, "revisitSecCPU": 0.3203, "revisitSwitchMs": 21.116, "rms320": 0.0849, "rms480": 0.1105, "scrollMs": 32.3385, "scrollSecCPU": 0.5312, "secondPassMs": 31.9523, "slowestMs": 47.7934, "switchSecCPU": 0.375, "switchUSS": 422.5762, "switchedMiB": 576.0293, "tailSecCPU": 0.2031, "uss12": 400.6211, "uss18": 393.1464, "uss24": 392.3945, "uss6": 401.8223}
+A minus B idleMiB 0.6036 lower in 2 of 6
+A minus B paintMs -3.1 lower in 3 of 6
+A minus B lateMiB -0.334 lower in 3 of 6
+A minus B closedMiB -0.7129 lower in 3 of 6
+A minus B switchUSS -6.6719 lower in 4 of 6
+A minus B uss6 -0.2539 lower in 3 of 6
+A minus B uss12 -0.2734 lower in 3 of 6
+A minus B uss18 -0.498 lower in 5 of 6
+A minus B uss24 -0.4218 lower in 4 of 6
+A minus B restMiB -1.4609 lower in 4 of 6
+A minus B restUSS 0.5703 lower in 3 of 6
+A minus B meanRestUSS -0.9723 lower in 4 of 6
+A minus B restCPU -0.1302 lower in 4 of 6
+A minus B backMs -6.157 lower in 3 of 6
+A minus B backUSS 0.5567 lower in 3 of 6
+A minus B backRetained 0.0 lower in 0 of 6
+A minus B addedMiB -0.6661 lower in 3 of 6
+A minus B privateResidentMiB -4.0215 lower in 4 of 6
+A minus B returnMs 3.0579 lower in 1 of 6
+A minus B firstPassMs 4.141 lower in 2 of 6
+A minus B slowestMs 15.3154 lower in 0 of 6
+A minus B loadSecCPU -0.1797 lower in 4 of 6
+A minus B switchSecCPU -0.0703 lower in 3 of 6
+A minus B activeSecCPU -0.1172 lower in 3 of 6
+A minus B activePlusRestSecCPU -0.1406 lower in 3 of 6
+A minus B restSecCPU -0.039 lower in 4 of 6
+A minus B first18SecCPU -0.0078 lower in 3 of 6
+A minus B tailSecCPU 0.0235 lower in 2 of 6
+A minus B mae320 0.0 lower in 0 of 6
+A minus B mae480 0.0 lower in 0 of 6
+A minus B rms320 0.0 lower in 0 of 6
+A minus B rms480 0.0 lower in 0 of 6
+A minus B revisitMs -13.2995 lower in 5 of 6
+A minus B revisitSwitchMs -0.6395 lower in 4 of 6
+A minus B decodeReadyMs 0.0 lower in 1 of 6
+A minus B frameWaitMs -8.5 lower in 5 of 6
+A minus B revisitSecCPU -0.0156 lower in 4 of 6
+A minus B scrollMs -0.701 lower in 5 of 6
+A minus B maxScrollMs -0.1123 lower in 3 of 6
+A minus B scrollSecCPU 0.0468 lower in 2 of 6
+A minus B afterScrollMiB 0.0137 lower in 2 of 6
+A minus B downloads 0.0 lower in 0 of 6
+A minus B repeatDownloads 0.0 lower in 0 of 6
+PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime
+```
+
+[Gallery eight tabs reversed](https://github.com/gooddog594-svg/firerust/actions/runs/52863359638/job/163650235172)
+
+```text
+Decoded surface cap A=32 MiB B=installed default; fixed installed 2.5 MiB
+CONFIG {'A': {}, 'B': {}} ['BA', 'AB', 'AB', 'BA', 'BA', 'AB'] 8 8 14
+Idle USS coverage A 6 of 6
+MEDIAN A {"activePlusRestSecCPU": 10.9297, "activeSecCPU": 10.2188, "addedMiB": 213.0323, "afterScrollMiB": 670.9414, "backMs": 605.631, "backRetained": 0.0, "backUSS": 439.3867, "closedMiB": 376.2911, "decodeReadyMs": 0.0, "downloads": 0.0, "earlyCpu": 2.0488, "earlyMiB": 686.8593, "first18SecCPU": 0.0625, "firstPassMs": 47.529, "frameWaitMs": 26.75, "idleCpu": 2.1843, "idleMiB": 446.0293, "lateCpu": 0.0, "lateMiB": 659.5615, "loadMs": 5491.8592, "loadSecCPU": 8.5157, "mae320": 0.0072, "mae480": 0.0122, "maxScrollMs": 62.1252, "meanRestUSS": 457.9861, "openMiB": 724.8496, "paintMs": 849.35, "privateResidentMiB": 479.1778, "processes": 15.0, "repeatDownloads": 0.0, "restCPU": 1.9787, "restMiB": 642.1943, "restSecCPU": 0.5938, "restSeconds": 30.0, "restUSS": 430.959, "returnMs": 46.8265, "revisitMs": 38.156, "revisitSecCPU": 1.1172, "revisitSwitchMs": 27.434, "rms320": 0.0849, "rms480": 0.1105, "scrollMs": 32.5024, "scrollSecCPU": 0.8359, "secondPassMs": 42.5465, "slowestMs": 63.1081, "switchSecCPU": 0.6719, "switchUSS": 479.6348, "switchedMiB": 657.2285, "tailSecCPU": 0.5156, "uss12": 463.8809, "uss18": 451.8184, "uss24": 453.2305, "uss6": 466.6171}
+Idle USS coverage B 6 of 6
+MEDIAN B {"activePlusRestSecCPU": 10.4375, "activeSecCPU": 9.8985, "addedMiB": 213.7822, "afterScrollMiB": 670.7422, "backMs": 592.7558, "backRetained": 0.0, "backUSS": 443.9062, "closedMiB": 376.1152, "decodeReadyMs": 0.0, "downloads": 0.0, "earlyCpu": 1.7558, "earlyMiB": 687.4013, "first18SecCPU": 0.0625, "firstPassMs": 47.4129, "frameWaitMs": 22.25, "idleCpu": 2.1843, "idleMiB": 444.5, "lateCpu": 0.3901, "lateMiB": 659.2149, "loadMs": 5575.8443, "loadSecCPU": 8.2421, "mae320": 0.0072, "mae480": 0.0122, "maxScrollMs": 62.4736, "meanRestUSS": 459.3229, "openMiB": 723.9864, "paintMs": 832.96, "privateResidentMiB": 491.7969, "processes": 15.0, "repeatDownloads": 0.0, "restCPU": 1.8745, "restMiB": 641.2529, "restSecCPU": 0.5625, "restSeconds": 30.0, "restUSS": 431.2246, "returnMs": 47.2201, "revisitMs": 38.0388, "revisitSecCPU": 1.0938, "revisitSwitchMs": 25.0878, "rms320": 0.0849, "rms480": 0.1105, "scrollMs": 32.512, "scrollSecCPU": 1.0078, "secondPassMs": 39.252, "slowestMs": 63.0613, "switchSecCPU": 0.4765, "switchUSS": 488.2403, "switchedMiB": 656.1562, "tailSecCPU": 0.5078, "uss12": 464.0957, "uss18": 451.8711, "uss24": 452.1992, "uss6": 466.9922}
+A minus B idleMiB 1.541 lower in 2 of 6
+A minus B paintMs 30.895 lower in 2 of 6
+A minus B lateMiB 1.1787 lower in 1 of 6
+A minus B closedMiB 0.3712 lower in 2 of 6
+A minus B switchUSS -10.8399 lower in 5 of 6
+A minus B uss6 -0.1699 lower in 3 of 6
+A minus B uss12 1.2773 lower in 2 of 6
+A minus B uss18 0.6211 lower in 2 of 6
+A minus B uss24 0.3008 lower in 3 of 6
+A minus B restMiB 0.8096 lower in 3 of 6
+A minus B restUSS 0.4141 lower in 2 of 6
+A minus B meanRestUSS -0.4748 lower in 3 of 6
+A minus B restCPU 0.2604 lower in 2 of 6
+A minus B backMs 12.75 lower in 2 of 6
+A minus B backUSS -1.5195 lower in 5 of 6
+A minus B backRetained 0.0 lower in 0 of 6
+A minus B addedMiB -0.3623 lower in 4 of 6
+A minus B privateResidentMiB -4.0156 lower in 3 of 6
+A minus B returnMs -0.4166 lower in 5 of 6
+A minus B firstPassMs 0.1144 lower in 2 of 6
+A minus B slowestMs -0.14 lower in 4 of 6
+A minus B loadSecCPU 0.3125 lower in 1 of 6
+A minus B switchSecCPU 0.1875 lower in 2 of 6
+A minus B activeSecCPU 0.3828 lower in 1 of 6
+A minus B activePlusRestSecCPU 0.5 lower in 1 of 6
+A minus B restSecCPU 0.0781 lower in 2 of 6
+A minus B first18SecCPU -0.0078 lower in 3 of 6
+A minus B tailSecCPU 0.0469 lower in 2 of 6
+A minus B mae320 0.0 lower in 0 of 6
+A minus B mae480 0.0 lower in 0 of 6
+A minus B rms320 0.0 lower in 0 of 6
+A minus B rms480 0.0 lower in 0 of 6
+A minus B revisitMs 0.6591 lower in 3 of 6
+A minus B revisitSwitchMs 0.8761 lower in 2 of 6
+A minus B decodeReadyMs 0.0 lower in 2 of 6
+A minus B frameWaitMs 3.0 lower in 1 of 6
+A minus B revisitSecCPU 0.0234 lower in 2 of 6
+A minus B scrollMs -0.2207 lower in 3 of 6
+A minus B maxScrollMs -0.1342 lower in 4 of 6
+A minus B scrollSecCPU -0.1328 lower in 3 of 6
+A minus B afterScrollMiB 2.4277 lower in 2 of 6
+A minus B downloads 0.0 lower in 0 of 6
+A minus B repeatDownloads 0.0 lower in 0 of 6
+PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime
+```
+
+Reject decoded cap: mixed/gallery paired mean USS -0.9723/-0.4748 MiB, but endpoint +0.5703/+0.4141 MiB; active+rest CPU -0.1406/+0.5000 s, separate revisit CPU -0.0156/+0.0234 s. Mixed worst return latency +15.3154 ms (0/6 lower). Both jobs passed functional checks, all USS samples present, no repeat slide requests, unchanged thumbnail MAE/RMS. Back reloaded, not restored. CPU phase already recorded above; reject weight 1000. Across both phases 48 measured launches, 24 pairs, four successful jobs, no incomplete jobs reported. No cumulative shipped savings: independent candidates cannot be added and neither is adopted. CPU counters can miss exited processes; active+rest excludes startup, pre-switch idle, revisit and Back. USS is unique resident memory, private commit is distinct; warmed synthetic local fixtures and frame callbacks do not establish real-world network, physical presentation or perceived quality. Next experiment: isolate an intermediate decoded cap (64 MiB) versus unchanged default, balanced mixed/gallery plus text control, same compressed cache and quality checks; require repeatable mean and endpoint USS reduction without CPU or latency regression. Proposal only; no new jobs or release. All product defaults unchanged.
