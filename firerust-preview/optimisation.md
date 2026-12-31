@@ -731,3 +731,13 @@ Strong transient reductions, but final resident content memory increases. Mixed 
 Reject empty0. Commit savings did not translate into resident RAM savings. Mixed CPU dropped in all pairs but Back was slower in five; text active+rest CPU increased in five. No image quality or repeat request change.
 
 **Third round launched 01:30** [Run 52879033151](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151) tests the intermediate 24 MiB nursery on six mixed/text tabs with 30 s rest and replicates the 16 MiB nursery on the same workloads with 60 s rest. Same 2.5 MiB compressed image cache and six pairs per job; separate first/second 30 s means identify whether memory savings persist. Queue was clear before launch. No product defaults changed.
+
+
+**Third round partial — 24 MiB nursery.** Both jobs passed, 24 rows and 89 paired metrics verified.
+
+| Workload | Mean 30 s USS (MiB) | End USS (MiB) | Late commit (MiB) | Active+rest CPU (s) | Back (ms) |
+|---|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151/job/163702956501) | -5.77 (5/6 lower) | +1.05 (2/6) | -23.79 | +0.336 | +14.64 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151/job/163702956850) | -8.18 (6/6 lower) | -1.18 (6/6) | -23.70 | +0.297 | -1.91 |
+
+Reject 24 MiB for now. Text end USS is consistently smaller, but active+rest CPU rose in five pairs and maximum allocation latency rose 11 ms in all six. Mixed CPU rose in four pairs and Back slowed in four. Image quality/request checks passed. The two 60 s nursery16 checks remain running. Added finer 12 and 20 MiB nursery trial options for follow-up, no product preference change.
