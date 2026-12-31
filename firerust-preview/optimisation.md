@@ -709,3 +709,13 @@ Reject nursery32 for RAM. In mixed tabs it reduced post-scroll private resident 
 Reject gc16, a substantial RAM regression. In both workloads private commit stayed elevated even when resident memory fell late in the idle window, consistent with a difference in reclamation timing. This is an observation, not a demonstrated GC mechanism. The mixed median active+rest CPU was lower but Back/revisit slowed, text CPU increased in every pair, and thumbnail errors were unchanged. No new shipped gains. [Archived raw measurement rows](benchmarks/2026-12-31).
 
 **Second round launched immediately, 00:56** [Run 52874530630](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630) compares nursery16 and empty0, each on six mixed and six text tabs. No other CI active before launch. Same installed compressed cache, checksum, balanced pairs and 30 s rest. New endpoint process buckets pending Windows validation. [Additional worker benchmark preparation](https://github.com/gooddog594-svg/firerust/commit/e40b7949d4f1b1b84de080470a288f3b94ac955a) supports worker16 and worker32, with a dedicated worker retaining a verifiable subset of allocated objects; local worker checksum and state-message mock passed. Use as a follow-up if time allows. No product defaults changed.
+
+
+**Second round partial — 16 MiB nursery cap.** Both jobs passed. All 24 measured rows and 88 reported deltas reproduced, with complete end-of-window role USS. Candidate minus B:
+
+| Workload | Mean 30 s USS (MiB) | End USS (MiB) | Late commit (MiB) | Active+rest CPU (s) | End content USS (MiB) |
+|---|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630/job/163687936796) | -11.98 (6/6 lower) | +5.32 (0/6) | -30.17 (6/6) | -0.766 | +6.93 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630/job/163687936616) | -10.91 (6/6 lower) | +4.65 (1/6) | -22.59 (6/6) | -0.008 | +4.59 |
+
+Strong transient reductions, but final resident content memory increases. Mixed heap work median fell 7.75 ms and Back fell 21.82 ms. Text scroll CPU increased 0.25 s and max allocation latency increased 4.5 ms; total active+rest CPU nearly unchanged. Hold for replication, no adoption. The next experiment will use a longer 60 s observation window and an intermediate 24 MiB nursery. The benchmark and replay checker now report and independently verify the first and subsequent 30 s resident means (synthetic linear samples passed). This will distinguish sustained improvement from differences in the time at which memory is reclaimed.
