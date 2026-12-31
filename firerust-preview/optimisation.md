@@ -763,3 +763,15 @@ Reject nursery16 for general deployment. Its transient commit and USS savings re
 | [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523/job/163720667996) | -1.51 (4/6 lower) | -3.77 (6/6) | +2.53 | +0.039 | +0.242 |
 
 Do not adopt. Small mean improvements but mixed endpoint higher, text Back +6.80 ms, and scroll CPU rose in five of six pairs in each workload. The text endpoint saving primarily appeared in the parent/helper buckets rather than content, so the result does not establish a general per-Worker saving. No image quality or request-count change. The two low-frequency growth trials are running.
+
+
+**Fourth round completed 02:44 — low-frequency heap growth 120%.** Both jobs passed; 24 measured rows and 89 reported paired metrics reproduced. The candidate substantially increased resident RAM and commit.
+
+| Workload | Mean USS (MiB) | End USS (MiB) | Late commit (MiB) | Active+rest CPU (s) | Max heap work (ms) |
+|---|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523/job/163720668534) | +406.47 (0/6 lower) | +32.78 | +448.02 | -0.563 | +9.5 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523/job/163720668491) | +402.70 (1/6 lower) | +24.19 | +450.49 | +0.430 | +10.5 |
+
+Reject growth120. Mixed CPU improvement and faster Back do not outweigh the memory regression; text CPU and max allocation latency rose. Strongly elevated private commit and resident memory during the initial 30 s are measured, not a proven explanation of the GC behavior. No repeat slide requests or image error changes.
+
+**Fifth and final round launched immediately 02:45** [Run 52888699094](https://github.com/gooddog594-svg/firerust/actions/runs/52888699094), 20 MiB nursery versus unchanged default, mixed and text six-tab workloads with 60 s rest and six pairs per job. Tests have 29-minute limits with hard 03:19 London cutoff and no other CI active at launch. The intermediate cap is tested because 16 and 24 MiB produced meaningful early savings but both had regressions. No product defaults changed or release published.
