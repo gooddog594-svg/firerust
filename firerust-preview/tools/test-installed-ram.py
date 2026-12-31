@@ -53,6 +53,23 @@ for(let i=0;i<650;i++) {
 const records = Array.from({length:32000}, (_,i)=>({i, label:'story-'+n+'-'+i}));
 window.feed = records.filter(x=>x.i%8===0);
 records.length=0;
+async function heapWork() {
+  if (!location.search.endsWith('-heap')) return;
+  const started=performance.now();
+  let checksum=0;
+  for(let round=0;round<4;round++) {
+    const batch=Array.from({length:180000}, (_,i)=>({
+      id:i, name:'item-'+n+'-'+round+'-'+i, values:[i,i+1,i+2], flags:{active:i%2===0}
+    }));
+    const selected=batch.filter(r=>r.id%45===0);
+    checksum+=selected.reduce((sum,r)=>sum+r.values[1],0);
+    window.heapSelection=selected;
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
+  root.dataset.heapChecksum=String(checksum);
+  root.dataset.heapWorkMs=String(performance.now()-started);
+  if (checksum!==1439656000 || window.heapSelection.length!==4000) throw Error('Heap fixture checksum');
+}
 async function showFeed() {
   const first=document.images[0];
   if (first) await first.decode();
@@ -76,7 +93,7 @@ async function showFeed() {
     }
   }
 }
-showFeed().catch(error=>{root.dataset.failure=String(error); throw error;}).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+heapWork().then(showFeed).catch(error=>{root.dataset.failure=String(error); throw error;}).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if (window.feed.length===4000 && main.offsetWidth>0 && document.querySelector('#bar').offsetWidth===160)
     { root.dataset.ready = 'yes'; document.title='Loaded '+n; }
 })));
@@ -98,7 +115,7 @@ class Page(BaseHTTPRequestHandler):
             self.server.hits.append(self.path)
         elif self.path[1:].split('?')[0].isdigit():
             data, kind = HTML, 'text/html'
-            if self.path.endswith('?text'):
+            if self.path.split('?')[-1].startswith('text'):
                 data = data.replace(b'<img src="/photo.jpg">', b'')
         else:
             self.send_error(404)
@@ -210,7 +227,7 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
   const img=document.images[0];
   done([document.title,document.visibilityState,document.documentElement.dataset.token,
         document.querySelector('#entry').value,document.querySelector('#bar').offsetWidth,
-        (location.search==='?text' ? !img : !!img && img.complete && img.naturalWidth===1280),document.querySelectorAll('article').length,
+        (location.search.startsWith('?text') ? !img : !!img && img.complete && img.naturalWidth===1280),document.querySelectorAll('article').length,
         getComputedStyle(document.body).backgroundColor]);
 }));
 """
@@ -264,11 +281,14 @@ def exercise(driver, hwnd, urls, args):
     one = measure(5)
     before = snapshot()[1]
     tabs = []
+    heap_work = []
     begin = time.perf_counter()
     start_hits = len(hits)
     for n in range(args.tabs):
         driver.switch_to.new_window('tab')
         query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery-eviction' if args.eviction_trial or args.surface_budget else '?gallery' if args.gallery else '')
+        if args.heap_trial:
+            query = (query or '?page') + '-heap'
         driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
         if (args.jpeg_trial or args.cache_steps or args.eviction_trial or args.surface_budget) and query.startswith('?gallery'):
@@ -279,6 +299,10 @@ def exercise(driver, hwnd, urls, args):
             assert sizes == [1] + [[1280,800,480,300], [1280,800,320,200]]*2, sizes
         token = driver.execute_script("return document.documentElement.dataset.token")
         assert token
+        if args.heap_trial:
+            checksum, count, elapsed = driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length, Number(document.documentElement.dataset.heapWorkMs)]")
+            assert checksum == '1439656000' and count == 4000 and elapsed > 0
+            heap_work.append(elapsed)
         tabs.append((driver.current_window_handle, n, token))
     driver.switch_to.window(first)
     assert len(driver.window_handles) == args.tabs+1
@@ -300,6 +324,8 @@ def exercise(driver, hwnd, urls, args):
         latency.append(1000*(time.perf_counter()-start))
         assert check == [f'Loaded {n}', 'visible', token, f'saved-{n}', 160, True, 650,
                          'rgb(12, 34, 56)'], check
+        if args.heap_trial:
+            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == ['1439656000',4000]
     switch_ram, end_cpu = snapshot()
     switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
     extra = {"secondPassMs":median(latency[args.tabs:]), "slowestMs":max(latency)}
@@ -380,6 +406,8 @@ def exercise(driver, hwnd, urls, args):
         extra['backMs'] = 1000*(time.perf_counter()-start)
         assert driver.current_url == url and check[:2] == [f'Loaded {n}', 'visible']
         assert check[3:] == [f'saved-{n}', 160, True, 650, 'rgb(12, 34, 56)'], check
+        if args.heap_trial:
+            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == ['1439656000',4000]
         extra['backRetained'] = int(check[2] == token)
         restored = driver.execute_script("return document.documentElement.dataset.restored")
         assert restored in ('true', 'false')
@@ -400,6 +428,8 @@ def exercise(driver, hwnd, urls, args):
                firstPassMs=median(latency[:args.tabs]), switchSecCPU=switch_cpu,
                switchedMiB=switch_ram, closedMiB=closed[0])
     row.update(extra)
+    if heap_work:
+        row.update(heapWorkMs=median(heap_work), heapWorkMaxMs=max(heap_work))
     if args.scroll:
         # Includes tab activation in the scroll phase; excludes intentional idle.
         row['activeSecCPU'] = load_cpu + switch_cpu + extra['scrollSecCPU']
@@ -471,7 +501,7 @@ def run(driver_port, urls, args):
         assert driver.capabilities['moz:processID'] == browser.pid
         driver.set_script_timeout(10)
         row = exercise(driver, hwnd, urls, args)
-        if args.jpeg_pair or args.cache_steps or args.eviction_trial or args.surface_budget:
+        if args.jpeg_pair or args.cache_steps or args.eviction_trial or args.surface_budget or args.heap_trial:
             original = driver.current_window_handle
             row.update({k:round(v, 4) for k,v in check_thumbnails(driver, urls[0]).items()})
             driver.switch_to.window(original)
@@ -495,7 +525,7 @@ def report_cache_pairs(rows):
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
                     'activeSecCPU', 'activePlusRestSecCPU', 'restSecCPU', 'first18SecCPU',
                     'tailSecCPU', 'mae320', 'mae480', 'rms320', 'rms480', 'revisitMs', 'revisitSwitchMs', 'decodeReadyMs',
-                    'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'downloads', 'repeatDownloads'):
+                    'frameWaitMs', 'revisitSecCPU', 'scrollMs', 'maxScrollMs', 'scrollSecCPU', 'afterScrollMiB', 'downloads', 'repeatDownloads', 'heapWorkMs', 'heapWorkMaxMs'):
             available = sum(key in b and key in candidate for b, candidate in pairs)
             if pairs and available == len(pairs):
                 delta = [candidate[key]-b[key] for b, candidate in pairs]
@@ -574,6 +604,21 @@ def surface_config(control, budget):
     return control if not budget else control + b'\npref(' + SURFACE_KEY + b', 32768);\n'
 
 
+HEAP_SETTINGS = {
+    'nursery16': ('javascript.options.mem.nursery.max_kb', 16384),
+    'nursery32': ('javascript.options.mem.nursery.max_kb', 32768),
+    'gc16': ('javascript.options.mem.gc_allocation_threshold_mb', 16),
+    'empty0': ('javascript.options.mem.gc_min_empty_chunk_count', 0),
+}
+
+
+def heap_config(control, trial):
+    name, value = HEAP_SETTINGS[trial]
+    key = json.dumps(name).encode()
+    assert key not in control and b'pref("image.cache.size", 2621440);' in control
+    return key, control + b'\npref(' + key + b', ' + str(value).encode() + b');\n'
+
+
 def compare(expected, urls, args):
     variants = json.loads(args.variants)
     assert variants['A'] == {} and len(variants) in (2, 3)
@@ -631,6 +676,15 @@ def compare(expected, urls, args):
             print('Decoded surface cap A=32 MiB B=installed default; fixed installed 2.5 MiB')
         del variants['C']
         orders = ['AB','BA','BA','AB','AB','BA']
+    if args.heap_trial:
+        assert args.packaged_cache and args.cache_mib == 2.5 and len(variants) == 3
+        assert not (args.eviction_trial or args.surface_budget or args.jpeg_trial or args.cache_steps
+                    or args.expiry_trial or args.trio or args.latin_square)
+        heap_key, candidate = heap_config(configs['C'], args.heap_trial)
+        configs = {'A': candidate, 'B': configs['C']}
+        del variants['C']
+        orders = ['AB','BA','BA','AB','AB','BA']
+        print('Heap trial A=', HEAP_SETTINGS[args.heap_trial], 'B=installed default; fixed 2.5 MiB')
     if args.cache_confirm:
         assert args.cache_steps and not args.jpeg_pair and len(variants) == 3
         del variants['C']
@@ -650,7 +704,7 @@ def compare(expected, urls, args):
         assert args.packaged_cache and args.cache_mib == 2.5 and args.gallery and not expiry
         jpeg = {'A': '1.25', 'B': None, 'C': '1.75'}
         print('2.5 MiB installed cache, JPEG min-factor (B unchanged)', jpeg)
-    seed_arm = 'B' if args.trio or expiry or jpeg or args.cache_steps or args.eviction_trial or args.surface_budget else 'A'
+    seed_arm = 'B' if args.trio or expiry or jpeg or args.cache_steps or args.eviction_trial or args.surface_budget or args.heap_trial else 'A'
     warm = ''.join(reversed(orders[0]))
     rows = {arm: [] for arm in variants}
     assert not (profile/'user.js').exists() and not snapshot()[1]
@@ -692,8 +746,8 @@ def compare(expected, urls, args):
                         # Only change disposable copies. Keep the seed identical across measured arms.
                         change_expiry(prefs, expiry[arm])
                     verify_no_cache_override(profile)
-                    if args.eviction_trial or args.surface_budget:
-                        key = EVICTION_KEY if args.eviction_trial else SURFACE_KEY
+                    if args.eviction_trial or args.surface_budget or args.heap_trial:
+                        key = heap_key if args.heap_trial else EVICTION_KEY if args.eviction_trial else SURFACE_KEY
                         for name in ('prefs.js', 'user.js'):
                             assert key not in (profile/name).read_bytes(), name
                 row = run(port, urls, args)
@@ -707,8 +761,8 @@ def compare(expected, urls, args):
                     if expiry:
                         assert expiry_line(expiry[arm]) in prefs.read_bytes().splitlines()
                     verify_no_cache_override(profile)
-                    if args.eviction_trial or args.surface_budget:
-                        key = EVICTION_KEY if args.eviction_trial else SURFACE_KEY
+                    if args.eviction_trial or args.surface_budget or args.heap_trial:
+                        key = heap_key if args.heap_trial else EVICTION_KEY if args.eviction_trial else SURFACE_KEY
                         for name in ('prefs.js', 'user.js'):
                             assert key not in (profile/name).read_bytes(), name
                 marker = seed_arm if clone else arm
@@ -774,6 +828,7 @@ if __name__ == '__main__':
     parser.add_argument('--text-only', action='store_true')
     parser.add_argument('--eviction-trial', action='store_true')
     parser.add_argument('--surface-budget', action='store_true')
+    parser.add_argument('--heap-trial', choices=tuple(HEAP_SETTINGS))
     args = parser.parse_args()
     if args.packaged_cache:
         assert args.compare_tasks and not args.trio and 'C' in json.loads(args.variants)
@@ -793,4 +848,5 @@ if __name__ == '__main__':
         urls = sites(stack, args.sites, args.gallery, args.cache_html, args.eviction_trial or args.surface_budget)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
     print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
+
 
