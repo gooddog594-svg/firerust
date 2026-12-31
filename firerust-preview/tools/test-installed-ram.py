@@ -54,11 +54,14 @@ const records = Array.from({length:32000}, (_,i)=>({i, label:'story-'+n+'-'+i}))
 window.feed = records.filter(x=>x.i%8===0);
 records.length=0;
 async function heapWork() {
-  if (!location.search.endsWith('-heap')) return;
+  const light=location.search.endsWith('-heap-light');
+  if (!light && !location.search.endsWith('-heap')) return;
+  const rounds=light ? 2 : 4, size=light ? 45000 : 180000;
+  const expected=light ? 44957000 : 1439656000;
   const started=performance.now();
   let checksum=0;
-  for(let round=0;round<4;round++) {
-    const batch=Array.from({length:180000}, (_,i)=>({
+  for(let round=0;round<rounds;round++) {
+    const batch=Array.from({length:size}, (_,i)=>({
       id:i, name:'item-'+n+'-'+round+'-'+i, values:[i,i+1,i+2], flags:{active:i%2===0}
     }));
     const selected=batch.filter(r=>r.id%45===0);
@@ -68,7 +71,7 @@ async function heapWork() {
   }
   root.dataset.heapChecksum=String(checksum);
   root.dataset.heapWorkMs=String(performance.now()-started);
-  if (checksum!==1439656000 || window.heapSelection.length!==4000) throw Error('Heap fixture checksum');
+  if (checksum!==expected || window.heapSelection.length!==size/45) throw Error('Heap fixture checksum');
 }
 async function showFeed() {
   const first=document.images[0];
@@ -282,13 +285,14 @@ def exercise(driver, hwnd, urls, args):
     before = snapshot()[1]
     tabs = []
     heap_work = []
+    heap_expected = ['44957000',1000] if args.heap_light else ['1439656000',4000]
     begin = time.perf_counter()
     start_hits = len(hits)
     for n in range(args.tabs):
         driver.switch_to.new_window('tab')
         query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery-eviction' if args.eviction_trial or args.surface_budget else '?gallery' if args.gallery else '')
         if args.heap_trial:
-            query = (query or '?page') + '-heap'
+            query = (query or '?page') + ('-heap-light' if args.heap_light else '-heap')
         driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
         if (args.jpeg_trial or args.cache_steps or args.eviction_trial or args.surface_budget) and query.startswith('?gallery'):
@@ -301,7 +305,7 @@ def exercise(driver, hwnd, urls, args):
         assert token
         if args.heap_trial:
             checksum, count, elapsed = driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length, Number(document.documentElement.dataset.heapWorkMs)]")
-            assert checksum == '1439656000' and count == 4000 and elapsed > 0
+            assert [checksum,count] == heap_expected and elapsed > 0
             heap_work.append(elapsed)
         tabs.append((driver.current_window_handle, n, token))
     driver.switch_to.window(first)
@@ -325,7 +329,7 @@ def exercise(driver, hwnd, urls, args):
         assert check == [f'Loaded {n}', 'visible', token, f'saved-{n}', 160, True, 650,
                          'rgb(12, 34, 56)'], check
         if args.heap_trial:
-            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == ['1439656000',4000]
+            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == heap_expected
     switch_ram, end_cpu = snapshot()
     switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
     extra = {"secondPassMs":median(latency[args.tabs:]), "slowestMs":max(latency)}
@@ -407,7 +411,7 @@ def exercise(driver, hwnd, urls, args):
         assert driver.current_url == url and check[:2] == [f'Loaded {n}', 'visible']
         assert check[3:] == [f'saved-{n}', 160, True, 650, 'rgb(12, 34, 56)'], check
         if args.heap_trial:
-            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == ['1439656000',4000]
+            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == heap_expected
         extra['backRetained'] = int(check[2] == token)
         restored = driver.execute_script("return document.documentElement.dataset.restored")
         assert restored in ('true', 'false')
@@ -609,6 +613,8 @@ HEAP_SETTINGS = {
     'nursery32': ('javascript.options.mem.nursery.max_kb', 32768),
     'gc16': ('javascript.options.mem.gc_allocation_threshold_mb', 16),
     'empty0': ('javascript.options.mem.gc_min_empty_chunk_count', 0),
+    'growth120': ('javascript.options.mem.gc_low_frequency_heap_growth', 120),
+    'malloc24': ('javascript.options.mem.gc_malloc_threshold_base_mb', 24),
 }
 
 
@@ -829,7 +835,9 @@ if __name__ == '__main__':
     parser.add_argument('--eviction-trial', action='store_true')
     parser.add_argument('--surface-budget', action='store_true')
     parser.add_argument('--heap-trial', choices=tuple(HEAP_SETTINGS))
+    parser.add_argument('--heap-light', action='store_true')
     args = parser.parse_args()
+    assert not args.heap_light or args.heap_trial
     if args.packaged_cache:
         assert args.compare_tasks and not args.trio and 'C' in json.loads(args.variants)
     if args.text_only:
