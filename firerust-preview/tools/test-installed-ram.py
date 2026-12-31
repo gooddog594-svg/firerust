@@ -681,7 +681,9 @@ def surface_config(control, budget):
 
 
 HEAP_SETTINGS = {
+    'nursery12': ('javascript.options.mem.nursery.max_kb', 12288),
     'nursery16': ('javascript.options.mem.nursery.max_kb', 16384),
+    'nursery20': ('javascript.options.mem.nursery.max_kb', 20480),
     'nursery32': ('javascript.options.mem.nursery.max_kb', 32768),
     'nursery24': ('javascript.options.mem.nursery.max_kb', 24576),
     'gc16': ('javascript.options.mem.gc_allocation_threshold_mb', 16),
