@@ -77,7 +77,11 @@ def compare(blocks, base):
         for key in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs',
                     'revisitMs', 'revisitSwitchMs', 'decodeReadyMs', 'frameWaitMs',
                     'revisitSecCPU', 'repeatDownloads', 'restSecCPU', 'activePlusRestSecCPU',
-                    'first18SecCPU', 'tailSecCPU', 'mae320', 'mae480', 'rms320', 'rms480'):
+                    'first18SecCPU', 'tailSecCPU', 'mae320', 'mae480', 'rms320', 'rms480',
+                    'idleMiB', 'lateMiB', 'restMiB', 'addedMiB', 'closedMiB',
+                    'switchUSS', 'privateResidentMiB', 'returnMs', 'firstPassMs',
+                    'slowestMs', 'loadSecCPU', 'switchSecCPU', 'scrollSecCPU',
+                    'heapWorkMs', 'heapWorkMaxMs', 'downloads'):
             if key not in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs') and not any(
                     key in b[a] for b in blocks for a in (arm, base)):
                 continue
@@ -90,19 +94,72 @@ def compare(blocks, base):
                    min(omitted), max(omitted))
 
 
+def verify_logged(lines, base):
+    raw = []
+    medians, reported = {}, {}
+    for line in lines:
+        match = re.search(r'\bRESULT\s+([ABC])\s+(\{.*\})\s*$', line)
+        if match:
+            raw.append((match[1], json.loads(match[2])))
+        match = re.search(r'\bMEDIAN\s+([ABC])\s+(\{.*\})\s*$', line)
+        if match:
+            if match[1] in medians:
+                raise ValueError('Duplicate MEDIAN arm')
+            medians[match[1]] = json.loads(match[2])
+        match = re.search(r'\b([ABC]) minus ([ABC]) (\w+) (-?[\d.]+) lower in (\d+) of (\d+)\s*$', line)
+        if match:
+            arm, reference, key, delta, lower, count = match.groups()
+            if (arm, reference, key) in reported:
+                raise ValueError('Duplicate paired metric')
+            reported[arm, reference, key] = (float(delta), int(lower), int(count))
+    arms = set(a for a, _ in raw)
+    if not any('PASS installed RAM trials' in line for line in lines):
+        raise ValueError('Missing PASS marker')
+    if set(medians) != arms or base not in arms or len(raw) != 6*len(arms):
+        raise ValueError('Missing arm or incomplete measured records')
+    by_arm = {a: [row for arm, row in raw if arm == a] for a in arms}
+    for arm, values in medians.items():
+        keys = set.intersection(*(set(row) for row in by_arm[arm])) - {'idleSamplesComplete'}
+        if set(values) != keys:
+            raise ValueError(f'Incomplete MEDIAN keys for {arm}')
+        for key, value in values.items():
+            if not isfinite(value) or abs(value-median(row[key] for row in by_arm[arm])) > 0.00011:
+                raise ValueError(f'Incorrect MEDIAN for {arm}/{key}')
+    required = {'meanRestUSS', 'restUSS', 'lateMiB', 'activePlusRestSecCPU',
+                'backMs', 'returnMs', 'slowestMs'}
+    for arm in arms - {base}:
+        keys = {k for a, ref, k in reported if a == arm and ref == base}
+        extra = {'heapWorkMs', 'heapWorkMaxMs'} if 'heapWorkMs' in medians[arm] else set()
+        if not (required | extra) <= keys:
+            raise ValueError(f'Incomplete paired result for {arm}')
+    for (arm, ref, key), (value, lower, count) in reported.items():
+        if ref != base or arm == base or arm not in arms or count != 6:
+            raise ValueError('Unexpected paired result')
+        delta = [a[key]-b[key] for a, b in zip(by_arm[arm], by_arm[ref], strict=True)]
+        if not isfinite(value) or abs(value-median(delta)) > 0.00011 or lower != sum(d < 0 for d in delta):
+            raise ValueError(f'Incorrect paired result for {arm}/{key}')
+    return len(raw), len(reported)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
     parser.add_argument('--rest', type=int, required=True, choices=range(1, 61))
     parser.add_argument('--base', choices='ABC', default='B')
+    parser.add_argument('--verify-logged', action='store_true')
     args = parser.parse_args()
     try:
         data = args.log.read_bytes()
         encoding = 'utf-16' if data.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'
-        blocks = read_blocks(data.decode(encoding).splitlines(), args.rest)
+        lines = data.decode(encoding).splitlines()
+        blocks = read_blocks(lines, args.rest)
         report = list(compare(blocks, args.base))
+        if args.verify_logged:
+            trials, metrics = verify_logged(lines, args.base)
+            print(f'Verified {trials} measured rows and {metrics} reported paired metrics')
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print('arm base metric paired_median lower_of_6 omit_one_min omit_one_max')
     for arm, base, key, change, lower, low, high in report:
         print(arm, base, key, f'{change:.4f}', lower, f'{low:.4f}', f'{high:.4f}')
+
