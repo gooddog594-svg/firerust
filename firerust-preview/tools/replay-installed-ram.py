@@ -72,8 +72,8 @@ def read_blocks(lines, seconds):
     return [dict(trials[i:i+3]) for i in range(0, 18, 3)]
 
 
-def compare(blocks, base):
-    if any('decodeReadyMs' in row and 'revisitSecCPU' not in row
+def compare(blocks, base, allow_incomplete=False):
+    if not allow_incomplete and any('decodeReadyMs' in row and 'revisitSecCPU' not in row
            for block in blocks for row in block.values()):
         raise ValueError('Incomplete revisit CPU counters')
     if base not in blocks[0]:
@@ -94,6 +94,10 @@ def compare(blocks, base):
                     key in b[a] for b in blocks for a in (arm, base)):
                 continue
             delta = [b[arm][key]-b[base][key] for b in blocks if key in b[arm] and key in b[base]]
+            if len(delta) != 6 and allow_incomplete and key in (
+                    'revisitSecCPU', 'restParentUSS', 'restTabUSS', 'restOtherUSS'):
+                print(f'INCOMPLETE {arm} vs {base} {key} {len(delta)} of 6; no delta')
+                continue
             if len(delta) != 6 or not all(map(isfinite, delta)):
                 raise ValueError(f'Incomplete or invalid {key} comparison')
             # Sensitivity to dropping one block, not a confidence interval.
@@ -155,13 +159,14 @@ if __name__ == '__main__':
     parser.add_argument('--rest', type=int, required=True, choices=range(1, 61))
     parser.add_argument('--base', choices='ABC', default='B')
     parser.add_argument('--verify-logged', action='store_true')
+    parser.add_argument('--allow-incomplete-optional', action='store_true')
     args = parser.parse_args()
     try:
         data = args.log.read_bytes()
         encoding = 'utf-16' if data.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'
         lines = data.decode(encoding).splitlines()
         blocks = read_blocks(lines, args.rest)
-        report = list(compare(blocks, args.base))
+        report = list(compare(blocks, args.base, args.allow_incomplete_optional))
         if args.verify_logged:
             trials, metrics = verify_logged(lines, args.base)
             print(f'Verified {trials} measured rows and {metrics} reported paired metrics')
@@ -170,5 +175,6 @@ if __name__ == '__main__':
     print('arm base metric paired_median lower_of_6 omit_one_min omit_one_max')
     for arm, base, key, change, lower, low, high in report:
         print(arm, base, key, f'{change:.4f}', lower, f'{low:.4f}', f'{high:.4f}')
+
 
 
