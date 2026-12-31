@@ -719,3 +719,15 @@ Reject gc16, a substantial RAM regression. In both workloads private commit stay
 | [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630/job/163687936616) | -10.91 (6/6 lower) | +4.65 (1/6) | -22.59 (6/6) | -0.008 | +4.59 |
 
 Strong transient reductions, but final resident content memory increases. Mixed heap work median fell 7.75 ms and Back fell 21.82 ms. Text scroll CPU increased 0.25 s and max allocation latency increased 4.5 ms; total active+rest CPU nearly unchanged. Hold for replication, no adoption. The next experiment will use a longer 60 s observation window and an intermediate 24 MiB nursery. The benchmark and replay checker now report and independently verify the first and subsequent 30 s resident means (synthetic linear samples passed). This will distinguish sustained improvement from differences in the time at which memory is reclaimed.
+
+
+**Second round completed 01:29 — zero retained empty GC chunks.** Both jobs passed; 24 rows and 89 reported paired metrics independently verified.
+
+| Workload | Mean USS (MiB) | Endpoint USS (MiB) | Late commit (MiB) | Active+rest CPU (s) | Back (ms) |
+|---|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630/job/163687936627) | +0.68 (1/6 lower) | +1.03 | -6.53 | -0.570 | +19.67 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630/job/163687936707) | +1.26 (3/6 lower) | +1.74 | -9.20 | +0.141 | -5.42 |
+
+Reject empty0. Commit savings did not translate into resident RAM savings. Mixed CPU dropped in all pairs but Back was slower in five; text active+rest CPU increased in five. No image quality or repeat request change.
+
+**Third round launched 01:30** [Run 52879033151](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151) tests the intermediate 24 MiB nursery on six mixed/text tabs with 30 s rest and replicates the 16 MiB nursery on the same workloads with 60 s rest. Same 2.5 MiB compressed image cache and six pairs per job; separate first/second 30 s means identify whether memory savings persist. Queue was clear before launch. No product defaults changed.
