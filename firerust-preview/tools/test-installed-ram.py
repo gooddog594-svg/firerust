@@ -53,8 +53,52 @@ for(let i=0;i<650;i++) {
 const records = Array.from({length:32000}, (_,i)=>({i, label:'story-'+n+'-'+i}));
 window.feed = records.filter(x=>x.i%8===0);
 records.length=0;
+function workerMain() {
+  let retained=[], checksum=0;
+  self.onmessage=async ({data})=>{
+    if(data.check) {
+      self.postMessage([String(checksum),retained.length]);
+      return;
+    }
+    for(let round=0;round<data.rounds;round++) {
+      const batch=Array.from({length:data.size}, (_,i)=>({
+        id:i, name:'item-'+data.n+'-'+round+'-'+i, values:[i,i+1,i+2], flags:{active:i%2===0}
+      }));
+      retained=batch.filter(r=>r.id%45===0);
+      checksum+=retained.reduce((sum,r)=>sum+r.values[1],0);
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    self.postMessage([String(checksum),retained.length]);
+  };
+}
+async function workerHeap(light) {
+  const started=performance.now();
+  const url=URL.createObjectURL(new Blob(['('+workerMain.toString()+')()'],{type:'text/javascript'}));
+  const worker=new Worker(url);
+  window.heapWorker=worker;
+  function send(data) {
+    return new Promise((resolve,reject)=>{
+      worker.onmessage=event=>resolve(event.data);
+      worker.onerror=event=>reject(Error(event.message));
+      worker.postMessage(data);
+    });
+  }
+  let result;
+  try {
+    result=await send({rounds:light?2:4,size:light?45000:180000,n});
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+  window.heapWorkerCheck=()=>send({check:true});
+  root.dataset.heapChecksum=result[0];
+  root.dataset.heapWorkMs=String(performance.now()-started);
+  window.heapWorkerCount=result[1];
+  const expected=light?['44957000',1000]:['1439656000',4000];
+  if(result[0]!==expected[0] || result[1]!==expected[1]) throw Error('Worker checksum');
+}
 async function heapWork() {
-  const light=location.search.endsWith('-heap-light');
+  const light=location.search.endsWith('-heap-light') || location.search.endsWith('-worker-light');
+  if(location.search.endsWith('-worker') || location.search.endsWith('-worker-light')) return workerHeap(light);
   if (!light && !location.search.endsWith('-heap')) return;
   const rounds=light ? 2 : 4, size=light ? 45000 : 180000;
   const expected=light ? 44957000 : 1439656000;
@@ -301,7 +345,8 @@ def exercise(driver, hwnd, urls, args):
         driver.switch_to.new_window('tab')
         query = '?text' if args.text_only or (args.mixed and n % 2 == 0) else ('?gallery-eviction' if args.eviction_trial or args.surface_budget else '?gallery' if args.gallery else '')
         if args.heap_trial:
-            query = (query or '?page') + ('-heap-light' if args.heap_light else '-heap')
+            suffix = '-worker' if args.heap_trial.startswith('worker') else '-heap'
+            query = (query or '?page') + suffix + ('-light' if args.heap_light else '')
         driver.get(urls[n % len(urls)]+'/'+str(n)+query)
         WebDriverWait(driver, 10, poll_frequency=.05).until(lambda d:d.title == 'Loaded '+str(n))
         if (args.jpeg_trial or args.cache_steps or args.eviction_trial or args.surface_budget) and query.startswith('?gallery'):
@@ -313,9 +358,11 @@ def exercise(driver, hwnd, urls, args):
         token = driver.execute_script("return document.documentElement.dataset.token")
         assert token
         if args.heap_trial:
-            checksum, count, elapsed = driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length, Number(document.documentElement.dataset.heapWorkMs)]")
+            checksum, count, elapsed = driver.execute_script("return [document.documentElement.dataset.heapChecksum, (window.heapSelection?.length ?? window.heapWorkerCount), Number(document.documentElement.dataset.heapWorkMs)]")
             assert [checksum,count] == heap_expected and elapsed > 0
             heap_work.append(elapsed)
+            if args.heap_trial.startswith('worker'):
+                assert driver.execute_async_script("const done=arguments[0];window.heapWorkerCheck().then(done,()=>done(null));") == heap_expected
         tabs.append((driver.current_window_handle, n, token))
     driver.switch_to.window(first)
     assert len(driver.window_handles) == args.tabs+1
@@ -338,7 +385,9 @@ def exercise(driver, hwnd, urls, args):
         assert check == [f'Loaded {n}', 'visible', token, f'saved-{n}', 160, True, 650,
                          'rgb(12, 34, 56)'], check
         if args.heap_trial:
-            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == heap_expected
+            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, (window.heapSelection?.length ?? window.heapWorkerCount)]") == heap_expected
+            if args.heap_trial.startswith('worker'):
+                assert driver.execute_async_script("const done=arguments[0];window.heapWorkerCheck().then(done,()=>done(null));") == heap_expected
     switch_ram, end_cpu = snapshot()
     switch_cpu = sum(max(0, v-start_cpu.get(k, 0)) for k, v in end_cpu.items())
     extra = {"secondPassMs":median(latency[args.tabs:]), "slowestMs":max(latency)}
@@ -425,7 +474,9 @@ def exercise(driver, hwnd, urls, args):
         assert driver.current_url == url and check[:2] == [f'Loaded {n}', 'visible']
         assert check[3:] == [f'saved-{n}', 160, True, 650, 'rgb(12, 34, 56)'], check
         if args.heap_trial:
-            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, window.heapSelection.length]") == heap_expected
+            assert driver.execute_script("return [document.documentElement.dataset.heapChecksum, (window.heapSelection?.length ?? window.heapWorkerCount)]") == heap_expected
+            if args.heap_trial.startswith('worker'):
+                assert driver.execute_async_script("const done=arguments[0];window.heapWorkerCheck().then(done,()=>done(null));") == heap_expected
         extra['backRetained'] = int(check[2] == token)
         restored = driver.execute_script("return document.documentElement.dataset.restored")
         assert restored in ('true', 'false')
@@ -630,6 +681,8 @@ HEAP_SETTINGS = {
     'empty0': ('javascript.options.mem.gc_min_empty_chunk_count', 0),
     'growth120': ('javascript.options.mem.gc_low_frequency_heap_growth', 120),
     'malloc24': ('javascript.options.mem.gc_malloc_threshold_base_mb', 24),
+    'worker16': ('javascript.options.mem.worker.nursery.max_kb', 16384),
+    'worker32': ('javascript.options.mem.worker.nursery.max_kb', 32768),
 }
 
 
@@ -871,6 +924,7 @@ if __name__ == '__main__':
         urls = sites(stack, args.sites, args.gallery, args.cache_html, args.eviction_trial or args.surface_budget)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
     print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
+
 
 
 
