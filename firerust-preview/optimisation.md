@@ -741,3 +741,15 @@ Reject empty0. Commit savings did not translate into resident RAM savings. Mixed
 | [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151/job/163702956850) | -8.18 (6/6 lower) | -1.18 (6/6) | -23.70 | +0.297 | -1.91 |
 
 Reject 24 MiB for now. Text end USS is consistently smaller, but active+rest CPU rose in five pairs and maximum allocation latency rose 11 ms in all six. Mixed CPU rose in four pairs and Back slowed in four. Image quality/request checks passed. The two 60 s nursery16 checks remain running. Added finer 12 and 20 MiB nursery trial options for follow-up, no product preference change.
+
+
+**Third round completed 02:11 — 60 s nursery16 replication.** Both Windows jobs passed, all 24 measured rows and 103 paired deltas independently verified including separate idle means.
+
+| Workload | First 30 s mean USS (MiB) | Last 30 s mean USS (MiB) | Full mean USS (MiB) | End USS (MiB) | Late commit (MiB) | Active+rest CPU (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151/job/163702956867) | -8.90 (5/6 lower) | +9.99 (2/6) | -1.61 | +10.01 | -26.58 | -0.039 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151/job/163702956769) | -5.23 (5/6 lower) | +6.04 (0/6) | +0.51 | +5.63 | -24.10 | -0.039 |
+
+Reject nursery16 for general deployment. Its transient commit and USS savings repeated, but the resident RAM regression after 30 s also repeated and is attributable to the content process bucket (paired endpoint +11.05 MiB mixed, +5.36 MiB text). Mixed revisit +6.60 ms and switch CPU +0.094 s; text overall active+rest CPU nearly unchanged. Neither the 16 nor 24 nor 32 MiB nursery has established a sustained, regression-free gain. Raw rows saved in [benchmark archive](benchmarks/2026-12-31). Previously archived 14 jobs (168 measured rows, 593 paired metrics) were refetched from GitHub and replayed successfully; one incomplete optional mixed revisit CPU counter was explicitly omitted.
+
+**Fourth round launched 02:11** [Run 52884374523](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523) tests a dedicated Worker nursery cap of 16 MiB (source default 64 MiB) and low-frequency JS heap growth 120% (source default 150%), each against the unchanged 0.18.8 config on six mixed/text tabs with 30 s rest. Worker fixture verifies actual retained selection by messages on return and Back. CI queue clear before launch. No defaults changed.
