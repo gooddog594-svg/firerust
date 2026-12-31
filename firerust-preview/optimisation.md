@@ -697,3 +697,15 @@ Reject decoded cap: mixed/gallery paired mean USS -0.9723/-0.4748 MiB, but endpo
 | [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52869666557/job/163671640265) | +2.48 (1/6 lower) | +1.78 (2/6) | +0.43 | -0.133 | +0.63 |
 
 Reject nursery32 for RAM. In mixed tabs it reduced post-scroll private resident by 9.79 MiB but the end of 30 s had increased, and Back was slower. In text tabs mean RAM was higher in 5/6 pairs. CPU improvement does not justify the memory tradeoff; text max heap work latency increased 5.5 ms, and gallery revisit CPU was unavailable in two paired blocks. No image-quality or request-count change. [Archived data](benchmarks/2026-12-31). The checker now verifies logged paired/arm medians, detects corrupted values, and can explicitly skip incomplete optional revisit/role CPU or RAM counters with no inferred deltas. Four earlier jobs (48 rows) independently verified as well. Future heap runs report parent, content and other endpoint USS from one consistent process sample; mocked unstable-process and role sum checks passed, Windows verification pending.
+
+
+**First screen completed at 00:55.** GC allocation threshold 16 MiB vs source default 27 MiB on installed 0.18.8, six pairs per job. Both jobs passed and all 24 measured rows and 82 paired metrics independently reproduced.
+
+| Workload | Mean idle USS (MiB) | End USS (MiB) | Late commit (MiB) | Active+rest CPU (s) | Heap work latency (ms) |
+|---|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52869666557/job/163671640248) | +237.80 (1/6 lower) | +81.54 (0/6) | +261.00 | -0.180 | +4.5 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52869666557/job/163671640104) | +248.04 (0/6 lower) | +69.59 (0/6) | +272.55 | +0.305 | +9.5 |
+
+Reject gc16, a substantial RAM regression. In both workloads private commit stayed elevated even when resident memory fell late in the idle window, consistent with a difference in reclamation timing. This is an observation, not a demonstrated GC mechanism. The mixed median active+rest CPU was lower but Back/revisit slowed, text CPU increased in every pair, and thumbnail errors were unchanged. No new shipped gains. [Archived raw measurement rows](benchmarks/2026-12-31).
+
+**Second round launched immediately, 00:56** [Run 52874530630](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630) compares nursery16 and empty0, each on six mixed and six text tabs. No other CI active before launch. Same installed compressed cache, checksum, balanced pairs and 30 s rest. New endpoint process buckets pending Windows validation. [Additional worker benchmark preparation](https://github.com/gooddog594-svg/firerust/commit/e40b7949d4f1b1b84de080470a288f3b94ac955a) supports worker16 and worker32, with a dedicated worker retaining a verifiable subset of allocated objects; local worker checksum and state-message mock passed. Use as a follow-up if time allows. No product defaults changed.
