@@ -45,6 +45,13 @@ def read_blocks(lines, seconds):
             arm, payload = match.groups()
             row = json.loads(payload)
             row['meanRestUSS'] = idle_mean(row, seconds)
+            roles = ('restParentUSS', 'restTabUSS', 'restOtherUSS')
+            if any(k in row for k in roles):
+                if not all(k in row and isfinite(row[k]) and row[k] >= 0 for k in roles):
+                    raise ValueError('Incomplete or invalid role memory counters')
+                if abs(sum(row[k] for k in roles)-row['restUSS']) > 0.00021:
+                    raise ValueError('Role memory does not sum to total private resident')
+
             if 'restSecCPU' in row:
                 parts = [row['activeSecCPU'], row['restSecCPU']]
                 if seconds > 18:
@@ -81,7 +88,8 @@ def compare(blocks, base):
                     'idleMiB', 'lateMiB', 'restMiB', 'addedMiB', 'closedMiB',
                     'switchUSS', 'privateResidentMiB', 'returnMs', 'firstPassMs',
                     'slowestMs', 'loadSecCPU', 'switchSecCPU', 'scrollSecCPU',
-                    'heapWorkMs', 'heapWorkMaxMs', 'downloads'):
+                    'heapWorkMs', 'heapWorkMaxMs', 'downloads',
+                    'restParentUSS', 'restTabUSS', 'restOtherUSS'):
             if key not in ('meanRestUSS', 'restUSS', 'restCPU', 'activeSecCPU', 'backMs') and not any(
                     key in b[a] for b in blocks for a in (arm, base)):
                 continue
@@ -162,4 +170,5 @@ if __name__ == '__main__':
     print('arm base metric paired_median lower_of_6 omit_one_min omit_one_max')
     for arm, base, key, change, lower, low, high in report:
         print(arm, base, key, f'{change:.4f}', lower, f'{low:.4f}', f'{high:.4f}')
+
 
