@@ -775,3 +775,35 @@ Do not adopt. Small mean improvements but mixed endpoint higher, text Back +6.80
 Reject growth120. Mixed CPU improvement and faster Back do not outweigh the memory regression; text CPU and max allocation latency rose. Strongly elevated private commit and resident memory during the initial 30 s are measured, not a proven explanation of the GC behavior. No repeat slide requests or image error changes.
 
 **Fifth and final round launched immediately 02:45** [Run 52888699094](https://github.com/gooddog594-svg/firerust/actions/runs/52888699094), 20 MiB nursery versus unchanged default, mixed and text six-tab workloads with 60 s rest and six pairs per job. Tests have 29-minute limits with hard 03:19 London cutoff and no other CI active at launch. The intermediate cap is tested because 16 and 24 MiB produced meaningful early savings but both had regressions. No product defaults changed or release published.
+
+
+**Fifth round completed — 20 MiB nursery, 60 s idle.** Both jobs passed. Paired candidate-minus-baseline medians:
+
+| Workload | First 30 s mean USS (MiB) | Last 30 s mean USS (MiB) | Full mean USS (MiB) | End USS (MiB) | Late commit (MiB) | Active+rest CPU (s) | Back (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [6 mixed](https://github.com/gooddog594-svg/firerust/actions/runs/52888699094/job/163735155673) | unavailable | unavailable | unavailable | +1.90 (2/6 lower) | -2.03 (5/6 lower) | -0.109 | -37.67 |
+| [6 text](https://github.com/gooddog594-svg/firerust/actions/runs/52888699094/job/163735155121) | -2.50 (5/6 lower) | +2.18 (1/6 lower) | +0.0002 (effectively zero) | +2.45 (2/6 lower) | +1.17 (1/6 lower) | -0.188 | +23.11 |
+
+Three baseline mixed launches lacked the 30-second USS sample needed for the time-window means; no incomplete-pair averages or imputed values are reported. The cause of the missing measurements is not established. Both jobs' 24 records and 99 reported paired metrics were independently rechecked. Text max heap-work latency increased 8 ms and worst tab latency increased 4.40 ms. Mixed endpoint content USS increased 0.64 MiB and text increased 2.75 MiB. Neither workload showed extra gallery requests on revisit or changed thumbnail error. Reject nursery20: no established sustained memory gain and text navigation regressions.
+
+### 180-minute RAM optimisation session — final results (31 Dec 2026, London)
+
+Window 00:19–03:19. Five sequential Actions runs, 18 successful Windows benchmark jobs, 216 measured launches (108 A/B pairs), plus 36 warm-up launches. Every comparison is against the unchanged installed 0.18.8 baseline, including its 2.5 MiB compressed image cache. Values below are separate paired median candidate-minus-baseline differences, not additive or shipped improvements.
+
+| Candidate | Mixed / text mean USS (MiB) | Mixed / text end USS (MiB) | Decision |
+|---|---:|---:|---|
+| nursery32 (30 s) | -1.74 / +2.48 | +1.33 / +1.78 | Reject |
+| gc16 (30 s) | +237.80 / +248.04 | +81.54 / +69.59 | Reject |
+| nursery16 (30 s) | -11.98 / -10.91 | +5.32 / +4.65 | Reject after replication |
+| empty0 (30 s) | +0.68 / +1.26 | +1.03 / +1.74 | Reject |
+| nursery24 (30 s) | -5.77 / -8.18 | +1.05 / -1.18 | Reject (CPU and heap latency) |
+| nursery16 (60 s) | -1.61 / +0.51 | +10.01 / +5.63 | Reject (late resident regression) |
+| worker16 (30 s) | -1.97 / -1.51 | +0.79 / -3.77 | Reject (scroll CPU) |
+| growth120 (30 s) | +406.47 / +402.70 | +32.78 / +24.19 | Reject |
+| nursery20 (60 s) | unavailable / +0.0002 | +1.90 / +2.45 | Reject |
+
+Largest early average resident saving was 11.98 MiB mixed and 10.91 MiB text with nursery16 (all six pairs in each job); private commit also fell 30.17/22.59 MiB. The longer repeat established a late resident regression, so none of this is a verified product saving. No candidate adopted. Installed defaults, security behavior, cache budget and release remain unchanged; no publication. Benchmark tooling and measurement/replay checks are retained on windows-preview.
+
+**Limitations and next experiment.** Windows hosted runners and synthetic six-tab fixtures measure relative behavior rather than absolute RAM on users' hardware. Six independent pairs per job, 30/60 s observation, CPU and navigation noise, and missing optional sample counters limit generalisation. More aggressive GC settings produced counterintuitive increases rather than reliable savings. First improve USS sampling at process-tree turnover: retry consistent snapshots within a bounded sampling slot, retain actual timestamps and reason codes, verify timestamp-weighted means and role sums, and omit incomplete pairs without imputation. Then re-run the unchanged baseline against itself to establish measurement noise before screening another isolated, non-security-related memory optimisation on longer mixed/text and realistic browsing workloads. Require sustained resident and peak-memory improvement with no material CPU, latency, state-retention or image-quality regression. No further jobs launched for this session.
+
+All five runs: [1](https://github.com/gooddog594-svg/firerust/actions/runs/52869666557), [2](https://github.com/gooddog594-svg/firerust/actions/runs/52874530630), [3](https://github.com/gooddog594-svg/firerust/actions/runs/52879033151), [4](https://github.com/gooddog594-svg/firerust/actions/runs/52884374523), [5](https://github.com/gooddog594-svg/firerust/actions/runs/52888699094). [Archived measurement rows and paired deltas](benchmarks/2026-12-31).
