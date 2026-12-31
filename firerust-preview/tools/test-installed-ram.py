@@ -223,6 +223,11 @@ def add_idle_residency(row, seconds):
     area = sum((end-start)*(row[k1]+row[k2])/2
                for (start, k1), (end, k2) in zip(points, points[1:]))
     row['meanRestUSS'] = area / seconds
+    if seconds > 30:
+        head = sum((end-start)*(row[k1]+row[k2])/2
+                   for (start,k1),(end,k2) in zip(points,points[1:]) if end <= 30)
+        row['meanFirst30USS'] = head/30
+        row['meanAfter30USS'] = (area-head)/(seconds-30)
 
 
 def measure(seconds, samples=None):
@@ -589,7 +594,8 @@ def report_cache_pairs(rows):
     for arm in (a for a in rows if a != 'B'):
         pairs = list(zip(rows['B'], rows[arm], strict=True))
         for key in ('idleMiB', 'paintMs', 'lateMiB', 'closedMiB', 'switchUSS', 'uss6', 'uss12', 'uss18', 'uss24',
-                    'restMiB', 'restUSS', 'meanRestUSS', 'restCPU', 'backMs', 'backUSS',
+                    'uss30', 'uss36', 'uss42', 'uss48', 'uss54', 'restMiB', 'restUSS',
+                    'meanRestUSS', 'meanFirst30USS', 'meanAfter30USS', 'restCPU', 'backMs', 'backUSS',
                     'backRetained', 'addedMiB', 'privateResidentMiB', 'returnMs',
                     'firstPassMs', 'slowestMs', 'loadSecCPU', 'switchSecCPU',
                     'activeSecCPU', 'activePlusRestSecCPU', 'restSecCPU', 'first18SecCPU',
@@ -925,6 +931,7 @@ if __name__ == '__main__':
         urls = sites(stack, args.sites, args.gallery, args.cache_html, args.eviction_trial or args.surface_budget)
         with_fixed_runtime(lambda expected: compare(expected,urls,args))
     print('PASS installed RAM trials, retained state, JS/CSS, images, launcher and runtime')
+
 
 
 
